@@ -32,6 +32,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.33", "Long names stay on one line in the "
+    .. "meter windows now. A name too long for its bar "
+    .. "truncates with an ellipsis instead of wrapping "
+    .. "onto a second line over the rows below, and the "
+    .. "value column stays clear in every mode." },
   { "0.4.32", "Dungeon nameplates fixed: the holder "
     .. "name beside the threat % shows again in "
     .. "instances (grey there, as the game seals it), "

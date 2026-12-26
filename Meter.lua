@@ -78,6 +78,11 @@ local function LayoutRow(win, row, index)
   local y = -D.METER_HEADER_H
     - (index - 1) * D.MeterRowPitch(barHeight)
   row.frame:SetHeight(barHeight)
+  -- Row text is one line tall, always (0.4.33): long names
+  -- truncate inside the bar instead of wrapping over the
+  -- rows below (Thaxtin dungeon DPS window).
+  row.name:SetHeight(barHeight)
+  row.value:SetHeight(barHeight)
   row.frame:SetPoint("TOPLEFT", win.frame, "TOPLEFT",
     D.METER_ROW_INSET, y)
   row.frame:SetPoint("TOPRIGHT", win.frame, "TOPRIGHT",
@@ -136,6 +141,22 @@ local function MakeRow(parent, index, win)
   name:SetPoint("RIGHT", value, "LEFT", -D.METER_NAME_VALUE_GAP, 0)
   name:SetJustifyH("LEFT")
   name:SetJustifyV("MIDDLE")
+  -- Single line, no wrap (0.4.33): the LEFT/RIGHT anchors
+  -- already bound the name short of the value column, but
+  -- FontStrings wrap by default, so a long name folded to
+  -- a second line and overflowed its bar. Word wrap off +
+  -- one max line truncates with an ellipsis instead; the
+  -- value column stays clear in every mode.
+  name:SetWordWrap(false)
+  if name.SetMaxLines then
+    pcall(name.SetMaxLines, name, 1)
+  end
+  name:SetHeight(barHeight)
+  value:SetWordWrap(false)
+  if value.SetMaxLines then
+    pcall(value.SetMaxLines, value, 1)
+  end
+  value:SetHeight(barHeight)
   name:SetShadowOffset(1, -1)
   name:SetShadowColor(0, 0, 0, 1)
   for _, fs in ipairs({ name, value }) do
