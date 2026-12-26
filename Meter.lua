@@ -1471,7 +1471,7 @@ local function BuildModeMenu()
   end)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
-  for i = 1, #D.MODES + 22 do
+  for i = 1, #D.MODES + 23 do
     local btn = CreateFrame("Button", nil, modeMenu)
     btn:SetSize(216, 18)
     btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
@@ -1537,7 +1537,11 @@ local function ToggleModeMenu(win)
         btn:SetScript("OnClick", function()
          local ok, err = pcall(function()
           if not entry.enabled then return end
-          if entry.kind == "duplicate" then
+          if entry.kind == "settings" then
+            HideModeMenu()
+            if D.OpenSettings then D.OpenSettings() end
+            return
+          elseif entry.kind == "duplicate" then
             HideModeMenu()
             D.DuplicateMeterWindow(win.index)
             return

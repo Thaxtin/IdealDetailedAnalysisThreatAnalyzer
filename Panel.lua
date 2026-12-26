@@ -33,6 +33,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.41", "Settings now sits at the top of every "
+    .. "window's Menu. Click it and the panel opens "
+    .. "straight on the Settings tab -- appearance, "
+    .. "warning sounds and the rest, no hunting for "
+    .. "the minimap button." },
   { "0.4.40", "Bells and whistles, literally: the "
     .. "too-quiet Soft Click, Scroll Tick and Menu Open "
     .. "warning sounds are gone, replaced by Auction "
@@ -1282,6 +1287,16 @@ local function BuildPanel()
   D.RefreshPanel()
   ShowPage("settings")
   panel:Hide()
+end
+
+-- Open (never toggle shut) the panel on Settings
+-- (0.4.41): the window Menu's Settings entry lands here,
+-- even if the panel was already up on another tab.
+function D.OpenSettings()
+  if not panel then BuildPanel() end
+  D.RefreshPanel()
+  panel:Show()
+  ShowPage("settings")
 end
 
 function D.TogglePanel()

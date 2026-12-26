@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.40"
+D.VERSION = "0.4.41"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -427,7 +427,13 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- ignores the session toggle. Pure list; Meter.lua renders it.
 function D.MenuModel(state, enumTable, windowCount, opts)
   state = type(state) == "table" and state or {}
-  local out = { { kind = "header", label = "Mode" } }
+  -- Settings first (0.4.41, Thaxtin 06:21 EST): a plainly
+  -- labelled way from any window Menu to the panel's
+  -- Settings tab -- appearance and warning-sound choices
+  -- live there, and nothing in the Menu said so.
+  local out = { { kind = "settings", label = "Settings",
+      selected = false, enabled = true },
+    { kind = "header", label = "Mode" } }
   for _, def in ipairs(D.AvailableModes(enumTable)) do
     out[#out + 1] = { kind = "mode", key = def.key,
       label = def.label, selected = state.mode == def.key,
