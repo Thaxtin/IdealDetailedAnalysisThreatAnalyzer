@@ -79,9 +79,15 @@ local function MakeRow(parent, index)
   value:SetTextColor(1, 1, 1)
   value:SetShadowOffset(1, -1)
   value:SetShadowColor(0, 0, 0, 1)
+  -- Class icon (0.4.0, peer mechanism): Blizzard class
+  -- sheet + CLASS_ICON_TCOORDS, pet fileID for pet rows.
+  local icon = bar:CreateTexture(nil, "OVERLAY")
+  icon:SetSize(14, 14)
+  icon:SetPoint("LEFT", bar, "LEFT", 3, 0)
+  icon:Hide()
   local name = bar:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
-  name:SetPoint("LEFT", bar, "LEFT", 5, 0)
+  name:SetPoint("LEFT", bar, "LEFT", 20, 0)
   name:SetPoint("RIGHT", value, "LEFT", -D.METER_NAME_VALUE_GAP, 0)
   name:SetJustifyH("LEFT")
   name:SetShadowOffset(1, -1)
@@ -103,7 +109,7 @@ local function MakeRow(parent, index)
   edge:Hide()
   row:Hide()
   return { frame = row, bar = bar, name = name, value = value,
-    edge = edge }
+    edge = edge, icon = icon }
 end
 
 -- Row pool grows with window height, never shrinks away: rows
@@ -125,7 +131,10 @@ end
 -- titled and grabbable (Thaxtin live: "completely invisible").
 local function ApplyOpacity(win)
   local body, border, title = D.ChromeAlphas(D.DB().meterOpacity)
-  win.frame:SetBackdropColor(0, 0, 0, body)
+  local r, g, b, a = D.BackgroundFill(
+    D.AppearanceFor(D.DB(), win.index).background,
+    D.DB().meterOpacity)
+  win.frame:SetBackdropColor(r, g, b, a)
   -- Peer colours (0.2.0): black border, dark header strip; the
   -- gold lives in the title text, not a gold frame.
   win.frame:SetBackdropBorderColor(0, 0, 0, border)
@@ -133,6 +142,83 @@ local function ApplyOpacity(win)
 end
 function D.ApplyMeterOpacity()
   for _, win in ipairs(windows) do ApplyOpacity(win) end
+end
+
+-- Appearance (0.4.0): font/size, background, bar texture,
+-- class icons, lock. Defaults keep the 0.3.1 look.
+local function ApplyAppearance(win)
+  local db = D.DB()
+  local look = D.AppearanceFor(db, win.index)
+  local body, border, title = D.ChromeAlphas(db.meterOpacity)
+  local r, g, b, a = D.BackgroundFill(look.background,
+    db.meterOpacity)
+  win.frame:SetBackdropColor(r, g, b, a)
+  win.frame:SetBackdropBorderColor(0, 0, 0, border)
+  win.headerBg:SetColorTexture(0.1, 0.1, 0.1, title)
+  local fontPath = D.FontDef(look.font).path
+  local size = D.ClampFontSize(look.fontSize)
+  pcall(win.titleText.SetFont, win.titleText, fontPath,
+    size, "OUTLINE")
+  local texPath = D.BarTextureDef(look.barTexture).path
+  for _, row in ipairs(win.rows) do
+    row.bar:SetStatusBarTexture(texPath)
+    pcall(row.name.SetFont, row.name, fontPath, size,
+      "OUTLINE")
+    pcall(row.value.SetFont, row.value, fontPath, size,
+      "OUTLINE")
+    -- Name clears the class icon when icons are on.
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT", row.bar, "LEFT",
+      db.classIcons and 20 or 5, 0)
+    row.name:SetPoint("RIGHT", row.value, "LEFT",
+      -D.METER_NAME_VALUE_GAP, 0)
+    if not db.classIcons then row.icon:Hide() end
+  end
+  if win.grip then
+    if db.locked then win.grip:Hide() else win.grip:Show() end
+  end
+end
+function D.ApplyAppearance()
+  for _, win in ipairs(windows) do ApplyAppearance(win) end
+  dirty = true
+  RenderAll()
+end
+function D.ApplyLock()
+  for _, win in ipairs(windows) do ApplyAppearance(win) end
+end
+-- Class/pet icon for a row; secret/absent class = no icon
+-- (peer degrade). Pet rows wear the pet icon (EUI shape).
+local PET_ICON = 132161
+local function PaintIcon(row, class, isPet)
+  if not D.DB().classIcons then row.icon:Hide() return end
+  if isPet then
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    row.icon:SetTexture(PET_ICON)
+    row.icon:Show()
+    return
+  end
+  local coords = D.Readable(class) and CLASS_ICON_TCOORDS
+    and CLASS_ICON_TCOORDS[class]
+  if coords then
+    row.icon:SetTexture(
+      "Interface\\Glues\\CharacterCreate\\"
+      .. "UI-CharacterCreate-Classes")
+    row.icon:SetTexCoord(coords[1], coords[2],
+      coords[3], coords[4])
+    row.icon:Show()
+  else
+    row.icon:Hide()
+  end
+end
+-- Readable-only pet test for a Blizzard source (Logic).
+local function SourceIsPet(src, modeKey)
+  return D.IsPetSource(
+    D.Readable(src.classFilename) and src.classFilename
+      or nil,
+    D.Readable(src.sourceCreatureID)
+      and src.sourceCreatureID or nil,
+    D.Readable(src.sourceGUID) and src.sourceGUID or nil,
+    modeKey)
 end
 
 -- Scrollbar (0.2.3): thin right-edge track + thumb, shown
@@ -216,7 +302,7 @@ end
 -- Count-mode entries from session sources: identity key
 -- only from readable GUID/name, recap readable-only.
 -- Secret fields never enter Lua logic.
-local function CountEntries(sources)
+local function CountEntries(sources, modeKey)
   local entries = {}
   for i, src in ipairs(sources) do
     entries[i] = {
@@ -233,6 +319,7 @@ local function CountEntries(sources)
       recap = D.Readable(src.deathRecapID)
         and src.deathRecapID or nil,
       src = src,
+      isPet = SourceIsPet(src, modeKey or "deaths"),
     }
   end
   return entries
@@ -277,7 +364,7 @@ local function ScanDeaths()
         sessionType, meterType)
       if ok and session and session.combatSources then
         D.ObserveDeaths(deathCache,
-          CountEntries(session.combatSources), now)
+          CountEntries(session.combatSources, "deaths"), now)
       end
     end
   end
@@ -316,6 +403,20 @@ local function RenderBlizzard(win, def)
     return
   end
   local sources = session.combatSources
+  -- Include Pets off (0.4.0 default): drop identifiable
+  -- pet/creature rows. Peer evidence: Blizzard folds pet
+  -- output into the owner row and no peer filters meter
+  -- pets, so this catches a separate pet row if emitted;
+  -- merged pet output cannot be separated (What's New).
+  if not D.DB().includePets then
+    local kept = {}
+    for _, src in ipairs(sources) do
+      if not SourceIsPet(src, def.key) then
+        kept[#kept + 1] = src
+      end
+    end
+    sources = kept
+  end
   local maxAmount = session.maxAmount
   local totalReadable = D.Readable(session.totalAmount)
     and session.totalAmount or nil
@@ -338,7 +439,14 @@ local function RenderBlizzard(win, def)
   -- displayable-death filter (positive recap or no row).
   local countRows, countMax = nil, nil
   if def.kind == "count" then
-    local entries = CountEntries(sources)
+    local entries = CountEntries(sources, def.key)
+    if not D.DB().includePets then
+      local kept = {}
+      for _, e in ipairs(entries) do
+        if not e.isPet then kept[#kept + 1] = e end
+      end
+      entries = kept
+    end
     -- Deaths aggregates in combat too (0.2.8) via the
     -- recap identity cache, feign recaps excluded
     -- (0.2.9); Interrupts/Dispels keep the 0.2.6 stable
@@ -380,8 +488,15 @@ local function RenderBlizzard(win, def)
         r.bar:SetMinMaxValues(0, 100)
         r.bar:SetValue(0)
       end
+      local rowIsPet = SourceIsPet(src, def.key)
       local cr, cg, cb = ClassColour(
         agg and agg.class or src.classFilename)
+      if rowIsPet then
+        cr, cg, cb = D.PET_COLOUR[1], D.PET_COLOUR[2],
+          D.PET_COLOUR[3]
+      end
+      PaintIcon(r, agg and agg.class or src.classFilename,
+        rowIsPet)
       if def.key == "enemyDamageTaken"
         and not D.Readable(src.classFilename) then
         cr, cg, cb = 0.75, 0.30, 0.25 -- enemies wear red-grey
@@ -509,7 +624,7 @@ local function RenderThreat(win)
     return
   end
   local entries = {}
-  for _, token in ipairs(D.Roster()) do
+  for _, token in ipairs(D.ThreatRoster()) do
     local isTanking, status, _, rawPct =
       UnitDetailedThreatSituation(token, enemy)
     local secret = D.IsSecret(isTanking) or D.IsSecret(status)
@@ -523,6 +638,7 @@ local function RenderThreat(win)
         name = D.Readable(name) and name or token,
         class = D.Readable(classToken) and classToken or nil,
         isPlayer = token == "player",
+        isPet = D.IsPetToken(token),
         secret = true,
         status = D.Readable(st) and st or nil,
       }
@@ -531,6 +647,7 @@ local function RenderThreat(win)
         name = D.Readable(name) and name or token,
         class = D.Readable(classToken) and classToken or nil,
         isPlayer = token == "player",
+        isPet = D.IsPetToken(token),
         isTanking = isTanking and true or false,
         status = status, rawPct = rawPct, secret = false,
       }
@@ -573,6 +690,11 @@ local function RenderThreat(win)
       r.bar:SetMinMaxValues(0, 100)
       r.bar:SetValue(row.fill)
       local cr, cg, cb = ClassColour(row.class)
+      if row.isPet then
+        cr, cg, cb = D.PET_COLOUR[1], D.PET_COLOUR[2],
+          D.PET_COLOUR[3]
+      end
+      PaintIcon(r, row.class, row.isPet)
       r.bar:SetStatusBarColor(cr * 0.85, cg * 0.85, cb * 0.85)
       if row.isPlayer then r.edge:Show() else r.edge:Hide() end
       r.name:SetText(string.format("%d. %s", idx, row.name or ""))
@@ -629,20 +751,38 @@ D.RefreshMeter = function() dirty = true end
 -- Show/hide one window (Settings ticks, last window's X).
 -- Persisted, so a closed window stays closed across relog
 -- until ticked back.
+-- Effective visibility (0.4.0): manual shown, then
+-- per-window Hide Out of Combat / Hide When Solo.
+function D.ApplyWindowVisibility()
+  local inCombat = UnitAffectingCombat
+    and D.Readable(UnitAffectingCombat("player"))
+    and UnitAffectingCombat("player") or false
+  local inGroup = (IsInGroup and IsInGroup())
+    or (IsInRaid and IsInRaid()) or false
+  if D.Readable(inGroup) then inGroup = inGroup and true
+    or false else inGroup = false end
+  for _, win in ipairs(windows) do
+    local state = RefreshState(win)
+    if D.WindowVisible(state, inCombat, inGroup) then
+      win.frame:Show()
+    else
+      win.frame:Hide()
+      if modeMenu and menuOwner == win then
+        modeMenu:Hide()
+      end
+    end
+  end
+  dirty = true
+end
 function D.SetMeterWindowShown(index, shown)
   if not windows[index] then D.InitMeter() end
   local win = windows[index]
   if not win then return end
   local state = RefreshState(win)
   state.shown = shown and true or false
-  if state.shown then
-    win.frame:Show()
-  else
-    win.frame:Hide()
-    if modeMenu and menuOwner == win then modeMenu:Hide() end
-  end
-  dirty = true
+  D.ApplyWindowVisibility()
   if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
 end
 function D.MeterWindowShown(index)
   local state = D.DB().windows[index]
@@ -685,6 +825,7 @@ function D.DuplicateMeterWindow(index)
   end
   windows[newIndex] = BuildWindow(newIndex)
   PositionWindows()
+  D.ApplyWindowVisibility()
   dirty = true
   Render(windows[newIndex])
   if D.RefreshPanel then D.RefreshPanel() end
@@ -719,6 +860,31 @@ function D.RemoveMeterWindow(index)
   return true
 end
 
+-- Size All Windows Like This (0.4.0): every other window
+-- takes this width/height; positions stay, snapped
+-- followers reflow flush via their frame anchors.
+function D.SizeAllMeterWindows(index)
+  if not windows[1] then D.InitMeter() end
+  local src = windows[index]
+  if not src then return false end
+  local state = RefreshState(src)
+  state.w, state.h = src.frame:GetWidth(),
+    src.frame:GetHeight()
+  if D.SizeAllWindows(D.DB().windows, index) == 0 then
+    return false
+  end
+  for i, win in ipairs(windows) do
+    local st = RefreshState(win)
+    win.frame:SetSize(st.w, st.h)
+    Layout(win)
+    ApplyAppearance(win)
+  end
+  PositionWindows()
+  dirty = true
+  RenderAll()
+  return true
+end
+
 -- Solid dark own mode menu (family menu shape: black background,
 -- cream entries, gold header, selected entry gold with a tick).
 -- One shared menu; menuOwner is the window it edits. Entries
@@ -737,9 +903,9 @@ local function BuildModeMenu()
   modeMenu:EnableMouse(true)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
-  for i = 1, #D.MODES + 6 do
+  for i = 1, #D.MODES + 20 do
     local btn = CreateFrame("Button", nil, modeMenu)
-    btn:SetSize(196, 18)
+    btn:SetSize(216, 18)
     btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
       -4 - (i - 1) * 18)
     local fs = btn:CreateFontString(nil, "OVERLAY",
@@ -768,7 +934,14 @@ local function ToggleModeMenu(win)
   -- entries, current choices checked with ">", session greyed
   -- in Threat (which ignores it). One click each, John Proof.
   local model = D.MenuModel(win.state,
-    Enum and Enum.DamageMeterType or nil, #windows)
+    Enum and Enum.DamageMeterType or nil, #windows,
+    { includePets = D.DB().includePets,
+      locked = D.DB().locked,
+      plateEmblem = D.DB().plateEmblem,
+      plateHolder = D.DB().plateHolder,
+      platePct = D.DB().platePct,
+      classIcons = D.DB().classIcons,
+      roleOverride = D.DB().roleOverride })
   for i, btn in ipairs(menuBtns) do
     local entry = model[i]
     if entry then
@@ -795,6 +968,48 @@ local function ToggleModeMenu(win)
             modeMenu:Hide()
             D.DuplicateMeterWindow(win.index)
             return
+          elseif entry.kind == "sizeAll" then
+            modeMenu:Hide()
+            D.SizeAllMeterWindows(win.index)
+            return
+          elseif entry.kind == "includePets" then
+            D.SetIncludePets(not D.DB().includePets)
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "lock" then
+            D.SetLocked(not D.DB().locked)
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "plateEmblem"
+            or entry.kind == "plateHolder"
+            or entry.kind == "platePct"
+            or entry.kind == "classIcons" then
+            local db = D.DB()
+            db[entry.kind] = db[entry.kind] == false
+            if D.RefreshPlates then D.RefreshPlates() end
+            if D.ApplyAppearance then
+              D.ApplyAppearance()
+            end
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "role" then
+            D.DB().roleOverride =
+              D.NextRoleOverride(D.DB().roleOverride)
+            if D.RefreshPlates then D.RefreshPlates() end
+            if D.RefreshPanel then D.RefreshPanel() end
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "hideOOC"
+            or entry.kind == "hideSolo" then
+            local fresh2 = RefreshState(win)
+            fresh2[entry.kind] = not fresh2[entry.kind]
+            D.ApplyWindowVisibility()
+            if win.frame:IsShown() then
+              ToggleModeMenu(win) ToggleModeMenu(win)
+            else
+              modeMenu:Hide()
+            end
+            return
           end
           local fresh = RefreshState(win)
           if entry.kind == "mode" then
@@ -803,6 +1018,8 @@ local function ToggleModeMenu(win)
             fresh.session = entry.key
           end
           win.scroll = 0 -- peer shape: change resets scroll
+          if D.RefreshBroker then D.RefreshBroker() end
+          if D.RefreshPanel then D.RefreshPanel() end
           modeMenu:Hide()
           dirty = true
           Render(win)
@@ -812,7 +1029,7 @@ local function ToggleModeMenu(win)
       btn:Hide()
     end
   end
-  modeMenu:SetSize(204, 8 + #model * 18)
+  modeMenu:SetSize(224, 8 + #model * 18)
   modeMenu:ClearAllPoints()
   modeMenu:SetPoint("TOPRIGHT", win.menuBtn, "BOTTOMRIGHT", 0, -2)
   modeMenu:Show()
@@ -940,6 +1157,7 @@ BuildWindow = function(index)
   local win -- forward: handlers read win.index live, so a
   -- removal shifting indices never orphans a handler
   local function OnHeaderDragStart()
+    if D.DB().locked then return end
     if win and D.DragDetach(RefreshState(win)) then
       local x, y = frame:GetLeft(), frame:GetTop()
       if x and y then
@@ -1126,6 +1344,7 @@ BuildWindow = function(index)
     dirty = true
   end
   grip:SetScript("OnDragStart", function()
+    if D.DB().locked then return end
     local left, top = frame:GetLeft(), frame:GetTop()
     if not left or not top then return end
     sizing = true
@@ -1199,6 +1418,7 @@ BuildWindow = function(index)
 
   ApplyOpacity(win)
   Layout(win)
+  ApplyAppearance(win)
   if state.shown ~= false then
     frame:Show() -- John Proof default: on, zero setup
   else
@@ -1213,6 +1433,7 @@ function D.InitMeter()
     windows[i] = BuildWindow(i)
   end
   PositionWindows() -- saved points / snap anchor, as left
+  D.ApplyWindowVisibility()
 
   local ev = CreateFrame("Frame")
   local function reg(event) pcall(ev.RegisterEvent, ev, event) end
@@ -1233,6 +1454,11 @@ function D.InitMeter()
   pcall(ScanDeaths)
   ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
     dirty = true
+    if event == "PLAYER_REGEN_ENABLED"
+      or event == "PLAYER_REGEN_DISABLED"
+      or event == "GROUP_ROSTER_UPDATE" then
+      D.ApplyWindowVisibility()
+    end
     local now = GetTime and GetTime() or 0
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
       -- Peer shape: secret spellID bail (comparing one

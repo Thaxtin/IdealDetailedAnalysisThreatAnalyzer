@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.3.1 (duplicate windows; concept proven).
+-- Build 0.4.0 (appearance, Titan, plate swords, visibility).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -22,6 +22,10 @@ local DEFAULTS = {
   meterOpacity = 0, -- transparent by default (0.1.3)
   minimapShow = true, minimapAngle = 200,
   roleOverride = "auto",
+  includePets = false, -- 0.4.0: pets off by default
+  locked = false,
+  classIcons = true,
+  plateEmblem = true, plateHolder = true, platePct = true,
 }
 -- Migrate/normalize ONCE per load (0.1.4 persistence fix).
 -- Meter.lua captures db.windows[index] at BuildWindow and
@@ -69,6 +73,7 @@ function D.DB()
   db.windows = D.MigrateWindows(db,
     Enum and Enum.DamageMeterType or nil)
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)
+  D.NormalizeAppearance(db)
   if not D.ValidRoleOverride(db.roleOverride) then
     db.roleOverride = "auto"
   end
@@ -133,6 +138,36 @@ end
 function D.Roster()
   if not roster then BuildRoster() end
   return roster
+end
+-- Threat collector tokens: pet tokens only when Include
+-- Pets is on (0.4.0, peer showPets shape). Token form is
+-- ours, so pet detection here is exact, never secret.
+function D.ThreatRoster()
+  local out = {}
+  for _, token in ipairs(D.Roster()) do
+    if D.DB().includePets or not token:match("pet$") then
+      out[#out + 1] = token
+    end
+  end
+  return out
+end
+function D.IsPetToken(token)
+  return type(token) == "string"
+    and token:match("pet$") ~= nil
+end
+-- Shared setters (single write path: Menu, Settings,
+-- minimap and Titan ticks all land here, SOP section 17).
+function D.SetIncludePets(on)
+  D.DB().includePets = on and true or false
+  if D.RefreshMeter then D.RefreshMeter() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+function D.SetLocked(on)
+  D.DB().locked = on and true or false
+  if D.ApplyLock then D.ApplyLock() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
 end
 function D.TankTokens()
   if not tankTokens then BuildRoster() end
@@ -202,6 +237,7 @@ ev:SetScript("OnEvent", function(_, event)
     if D.InitMeter then D.InitMeter() end
     if D.InitPlates then D.InitPlates() end
     if D.InitMinimap then D.InitMinimap() end
+    if D.InitBroker then D.InitBroker() end
   end
 end)
 
@@ -216,9 +252,17 @@ SlashCmdList.IDATA = function(msg)
     D.Print("role override: " .. D.DB().roleOverride)
     if D.RefreshPlates then D.RefreshPlates() end
     if D.RefreshPanel then D.RefreshPanel() end
+  elseif msg == "pets" then
+    D.SetIncludePets(not D.DB().includePets)
+    D.Print("include pets: "
+      .. (D.DB().includePets and "on" or "off"))
+  elseif msg == "lock" then
+    D.SetLocked(not D.DB().locked)
+    D.Print("windows locked: "
+      .. (D.DB().locked and "on" or "off"))
   elseif msg == "help" then
-    D.Print("/idata panel, /idata meter, "
-      .. "/idata role auto|tank|dps")
+    D.Print("/idata panel, /idata meter, /idata pets, "
+      .. "/idata lock, /idata role auto|tank|dps")
   else
     if D.TogglePanel then D.TogglePanel() end
   end

@@ -8,8 +8,45 @@ local panel, pages, tabBtns = nil, {}, {}
 local minimapCheck, roleBtn
 local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
+local appearanceScope = "all" -- "all" or window index
+local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue
+local function ScopeLabel()
+  if appearanceScope == "all" then
+    return "Apply to: All Windows"
+  end
+  local win = D.DB().windows[appearanceScope]
+  if not win then
+    appearanceScope = "all"
+    return "Apply to: All Windows"
+  end
+  return "Apply to: Window " .. appearanceScope
+    .. " (" .. D.ModeLabel(win.mode) .. ")"
+end
+local function ScopedLook()
+  if appearanceScope == "all" then
+    return D.NormalizeAppearance(D.DB()).all
+  end
+  return D.AppearanceFor(D.DB(), appearanceScope)
+end
 
 local WHATS_NEW = {
+  { "0.4.0", "A big bundle. Size All Windows Like This "
+    .. "joins Duplicate Window in the Menu, and a fresh "
+    .. "window opens sized for a party of five. Include "
+    .. "Pets is a Menu tick, off by default: pet rows leave "
+    .. "Threat and any separate pet row leaves the meter -- "
+    .. "note the game folds pet damage into the owner's row, "
+    .. "and that part cannot be separated. Functional ticks "
+    .. "live in the Menu now: Lock Windows, plate emblem, "
+    .. "holder name and threat % switches, class icons, "
+    .. "role, and per-window Hide Out of Combat and Hide "
+    .. "When Solo. The warning emblem is crossed swords at "
+    .. "the top centre of the plate, and pets wear neutral "
+    .. "grey instead of a borrowed class colour. Appearance "
+    .. "lives in Settings: font, size, background and bar "
+    .. "texture, for all windows or one window at a time. "
+    .. "Titan Panel and minimap buttons mirror each other "
+    .. "with the same menu." },
   { "0.3.1", "One meter window to start now, and as many "
     .. "as you want: pick Duplicate Window in any window's "
     .. "Menu and a copy appears beside it, same mode and "
@@ -294,12 +331,33 @@ function D.RefreshPanel()
       check:Show()
       windowLabels[i]:Show()
       check:SetChecked(wins[i].shown ~= false)
+      local suffix = ""
+      if wins[i].shown ~= false
+        and (wins[i].hideOOC or wins[i].hideSolo) then
+        suffix = " (auto-hide)"
+      end
       windowLabels[i]:SetText(i .. ". "
-        .. D.ModeLabel(wins[i].mode))
+        .. D.ModeLabel(wins[i].mode) .. suffix)
     else
       check:Hide()
       windowLabels[i]:Hide()
     end
+  end
+  if scopeBtn then scopeBtn:SetText(ScopeLabel()) end
+  if fontBtn then
+    fontBtn:SetText("Font: "
+      .. D.FontDef(ScopedLook().font).label)
+  end
+  if bgBtn then
+    bgBtn:SetText("Background: "
+      .. D.BackgroundDef(ScopedLook().background).label)
+  end
+  if barBtn then
+    barBtn:SetText("Bar: "
+      .. D.BarTextureDef(ScopedLook().barTexture).label)
+  end
+  if sizeValue then
+    sizeValue:SetText(tostring(ScopedLook().fontSize))
   end
   if opacitySlider then
     local pct = math.floor(D.ClampOpacity(D.DB().meterOpacity)
@@ -317,7 +375,7 @@ local function BuildPanel()
   -- SOP sections 1 + 14: frame, backdrop, 560x450 floor.
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 450)
+  panel:SetSize(560, 620)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -509,8 +567,88 @@ local function BuildPanel()
   opacityHelp:SetWidth(484)
   opacityHelp:SetJustifyH("LEFT")
   opacityHelp:SetTextColor(0.70, 0.64, 0.55)
-  opacityHelp:SetText("0% is fully transparent, every window. "
-    .. "Duplicate Window lives in each window's Menu.")
+  opacityHelp:SetText("0% is fully transparent. Functional "
+    .. "ticks live in each window's Menu; appearance below.")
+  SectionHead(settings, "APPEARANCE", -340)
+  scopeBtn = HouseButton(settings, "", 280, 24)
+  scopeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -364)
+  scopeBtn:SetScript("OnClick", function(self)
+    -- Dropdown: All Windows, then each window by mode.
+    local menu = _G.IDATAAppearanceScopeMenu
+    if not menu then
+      menu = CreateFrame("Frame",
+        "IDATAAppearanceScopeMenu", UIParent,
+        "UIDropDownMenuTemplate")
+    end
+    UIDropDownMenu_Initialize(menu, function(_, level)
+      if level ~= 1 then return end
+      local function Add(label, scope)
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = label
+        info.checked = appearanceScope == scope
+        info.isNotRadio = true
+        info.func = function()
+          appearanceScope = scope
+          D.RefreshPanel()
+        end
+        UIDropDownMenu_AddButton(info, level)
+      end
+      Add("All Windows", "all")
+      for i, win in ipairs(D.DB().windows) do
+        Add("Window " .. i .. " ("
+          .. D.ModeLabel(win.mode) .. ")", i)
+      end
+    end, "MENU")
+    ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+  end)
+  local function CycleBtn(y, getKey, list, applyKey)
+    local btn = HouseButton(settings, "", 220, 24)
+    btn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, y)
+    btn:SetScript("OnClick", function()
+      local nextKey = D.NextInCatalogue(list,
+        ScopedLook()[applyKey])
+      D.SetAppearance(D.DB(), appearanceScope,
+        applyKey, nextKey)
+      if D.ApplyAppearance then D.ApplyAppearance() end
+      D.RefreshPanel()
+    end)
+    return btn
+  end
+  fontBtn = CycleBtn(-396, nil, D.FONTS, "font")
+  bgBtn = CycleBtn(-428, nil, D.BACKGROUNDS, "background")
+  barBtn = CycleBtn(-460, nil, D.BAR_TEXTURES, "barTexture")
+  local sizeLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  sizeLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    268, -400)
+  sizeLabel:SetText("Font size")
+  sizeLabel:SetTextColor(0.92, 0.90, 0.84)
+  local minus = HouseButton(settings, "-", 28, 24)
+  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -424)
+  sizeValue = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  sizeValue:SetPoint("LEFT", minus, "RIGHT", 10, 0)
+  sizeValue:SetTextColor(1, 0.87, 0.60)
+  local plus = HouseButton(settings, "+", 28, 24)
+  plus:SetPoint("LEFT", sizeValue, "RIGHT", 10, 0)
+  local function StepSize(delta)
+    D.SetAppearance(D.DB(), appearanceScope, "fontSize",
+      D.ClampFontSize(ScopedLook().fontSize + delta))
+    if D.ApplyAppearance then D.ApplyAppearance() end
+    D.RefreshPanel()
+  end
+  minus:SetScript("OnClick", function() StepSize(-1) end)
+  plus:SetScript("OnClick", function() StepSize(1) end)
+  local appHelp = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormalSmall")
+  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -492)
+  appHelp:SetWidth(484)
+  appHelp:SetJustifyH("LEFT")
+  appHelp:SetTextColor(0.70, 0.64, 0.55)
+  appHelp:SetText("A window's own choice wins over All "
+    .. "Windows. Choosing All Windows and changing a "
+    .. "setting applies it everywhere and clears the "
+    .. "per-window choices for that setting.")
 
   -- What's New (SOP section 11): version landmark gold, body
   -- cream, last five. Pre-publish POC: entries ride until the
@@ -587,7 +725,8 @@ local function BuildPanel()
     Block("|cffffd200" .. D.FULL_NAME .. " (IDATA) v"
       .. D.VERSION .. "|r", "GameFontNormalLarge")
     Block("Thaxtin, author of the Ideal addons")
-    Block("Open with /idata or the minimap shield button.")
+    Block("Open with /idata, the minimap button, or the "
+      .. "Titan Panel readout.")
     Block("MIT License — Copyright (c) 2026 Thaxtin")
     Block("|cffffd200Other Ideal addons:|r")
     CopyBlock("https://www.curseforge.com/members/IdealThaxtin")

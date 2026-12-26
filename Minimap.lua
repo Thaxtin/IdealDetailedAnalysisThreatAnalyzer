@@ -1,6 +1,7 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) minimap button (hand-rolled, no libraries; IRS pattern).
--- Left-click toggles all meter windows, right-click toggles
--- the panel, drag moves it around the minimap edge. Hideable
+-- Left-click toggles all meter windows, right-click opens
+-- the mirror menu (SOP 17, same entries as Titan), drag
+-- moves it around the minimap edge. Hideable
 -- from Settings
 -- (the only hide route). Icon is a game texture, never the seal.
 
@@ -57,17 +58,14 @@ function D.InitMinimap()
 
   button:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("IDATA " .. D.VERSION)
-    local modes = {}
-    for i = 1, D.MeterWindowCount() do
-      modes[#modes + 1] = D.ModeLabel(D.MeterWindowMode(i))
+    local lines = D.BrokerTooltipLines({
+      "Left click: toggle meter windows",
+      "Left click and hold: drag",
+      "Right click: options",
+    })
+    for _, line in ipairs(lines) do
+      GameTooltip:AddLine(line)
     end
-    GameTooltip:AddLine("Role: " .. D.DB().roleOverride
-      .. "  Windows: " .. table.concat(modes, ", "), 1, 1, 1)
-    GameTooltip:AddLine("Left click: toggle meter windows",
-      1, 1, 1)
-    GameTooltip:AddLine("Left click and hold: drag", 1, 1, 1)
-    GameTooltip:AddLine("Right click: toggle panel", 1, 1, 1)
     GameTooltip:Show()
   end)
   button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -89,7 +87,10 @@ function D.InitMinimap()
   button:SetScript("OnClick", function(_, btn)
     if dragMoved then dragMoved = false; return end
     if btn == "RightButton" then
-      if D.TogglePanel then D.TogglePanel() end
+      if GameTooltip then GameTooltip:Hide() end
+      if D.ToggleBrokerMenu then
+        D.ToggleBrokerMenu(button)
+      end
     elseif D.ToggleMeter then
       D.ToggleMeter()
     end

@@ -1,0 +1,228 @@
+-- Ideal Detailed Analysis & Threat Analyzer (IDATA) broker
+-- surfaces (0.4.0, Family Panel SOP sections 15-17, 19;
+-- ITCH shipped mechanism adopted, no code copied):
+-- LibDataBroker feed for Titan Panel and other broker bars,
+-- one shared tooltip composer and one shared right-click
+-- menu model for minimap + Titan. Left click toggles the
+-- meter windows on both; right click opens the mirror menu
+-- (open panel + frequent ticks). Minimap hide tick lives in
+-- Settings only, never in either menu.
+
+local D = IDATA
+local NAME = D.FULL_NAME
+local feedObject = nil
+
+-- Shared tooltip lines: header, live facts, click lines.
+-- Embedded colours so every host renders identically.
+function D.BrokerTooltipLines(clickLines)
+  local modes = {}
+  for i = 1, D.MeterWindowCount() do
+    modes[#modes + 1] = D.ModeLabel(D.MeterWindowMode(i))
+  end
+  local lines = {
+    "|cffffffffIDATA " .. D.VERSION .. "|r",
+    "Windows: " .. table.concat(modes, ", "),
+    "Role: " .. D.DB().roleOverride
+      .. "  Pets: " .. (D.DB().includePets and "shown"
+        or "hidden"),
+  }
+  for _, line in ipairs(clickLines or {}) do
+    lines[#lines + 1] = "|cff999999" .. line .. "|r"
+  end
+  return lines
+end
+
+local function MenuAction(entry)
+  if entry.kind == "open" then
+    if D.TogglePanel then D.TogglePanel() end
+  elseif entry.kind == "includePets" then
+    D.SetIncludePets(not D.DB().includePets)
+  elseif entry.kind == "lock" then
+    D.SetLocked(not D.DB().locked)
+  elseif entry.kind == "window" then
+    D.SetMeterWindowShown(entry.index,
+      not D.MeterWindowShown(entry.index))
+  end
+end
+D.BrokerMenuAction = MenuAction
+
+local function MenuModel()
+  return D.BrokerMenuModel(D.DB().windows,
+    { includePets = D.DB().includePets,
+      locked = D.DB().locked })
+end
+
+-- Minimap dropdown: same own entries as Titan, no Titan
+-- standard block (the one sanctioned difference, SOP 17).
+local dropdown = nil
+local function DressMenuBackdrop()
+  local list = _G.DropDownList1
+  local bg = list and list.MenuBackdrop
+  if bg and bg.SetBackdropColor then
+    if not D._menuBackdropOrig then
+      D._menuBackdropOrig = { bg:GetBackdropColor() }
+      list:HookScript("OnHide", function()
+        local o = D._menuBackdropOrig
+        if o and bg.SetBackdropColor then
+          bg:SetBackdropColor(o[1], o[2], o[3], o[4])
+        end
+      end)
+    end
+    bg:SetBackdropColor(0.04, 0.04, 0.04, 0.97)
+  end
+end
+function D.ToggleBrokerMenu(anchor)
+  if not dropdown then
+    dropdown = CreateFrame("Frame", "IDATABrokerMenu",
+      UIParent, "UIDropDownMenuTemplate")
+  end
+  UIDropDownMenu_Initialize(dropdown, function(_, level)
+    if level ~= 1 then return end
+    for _, entry in ipairs(MenuModel()) do
+      local info = UIDropDownMenu_CreateInfo()
+      info.text = entry.label
+      info.checked = entry.selected
+      info.notCheckable = entry.kind == "open"
+      info.isNotRadio = true
+      info.keepShownOnClick = entry.kind ~= "open"
+      local e = entry
+      info.func = function() MenuAction(e) end
+      UIDropDownMenu_AddButton(info, level)
+    end
+  end, "MENU")
+  ToggleDropDownMenu(1, nil, dropdown, anchor, 0, 0)
+  DressMenuBackdrop()
+end
+
+-- Titan menu prepare: gold full-name title, own entries,
+-- then AddControlVars last so Titan's standard block
+-- (Show Icon/Label/Text, right side, Hide) survives.
+local function PrepareTitanMenu()
+  local addTitle = _G.TitanPanelRightClickMenu_AddTitle
+  local addButton = _G.TitanPanelRightClickMenu_AddButton
+  local addCommand = _G.TitanPanelRightClickMenu_AddCommand
+  if type(addTitle) == "function" then
+    pcall(addTitle, NAME)
+  end
+  for _, entry in ipairs(MenuModel()) do
+    local e = entry
+    if entry.kind == "open" then
+      if type(addCommand) == "function" then
+        pcall(addCommand, entry.label, NAME,
+          function() MenuAction(e) end)
+      end
+    elseif type(addButton) == "function" then
+      pcall(addButton, {
+        text = entry.label,
+        checked = entry.selected,
+        isNotRadio = true,
+        keepShownOnClick = true,
+        func = function() MenuAction(e) end,
+      })
+    end
+  end
+  local addControl = _G.TitanPanelRightClickMenu_AddControlVars
+  if type(addControl) == "function" then
+    pcall(addControl, NAME)
+  end
+end
+
+local function EnsureIdealCategory()
+  local cats = _G.TITAN_PANEL_BUTTONS_PLUGIN_CATEGORY
+  if type(cats) == "table" then
+    local found = false
+    for _, c in ipairs(cats) do
+      if c == "Ideal" then found = true end
+    end
+    if not found then cats[#cats + 1] = "Ideal" end
+  end
+end
+
+-- Titan registry patch: full name in plugin list, prepare
+-- function for the right-click menu (TitanLDB builds the
+-- registry without either).
+local function FixTitanRegistry()
+  local frame = _G["TitanPanel" .. NAME .. "Button"]
+  local registry = frame and frame.registry
+  if type(registry) == "table" then
+    registry.menuText = NAME
+    registry.menuText_NC = NAME
+    registry.menuTextFunction = PrepareTitanMenu
+  end
+end
+
+local function BarText()
+  local modes = {}
+  for i = 1, D.MeterWindowCount() do
+    modes[#modes + 1] = D.ModeLabel(D.MeterWindowMode(i))
+  end
+  return table.concat(modes, ", ")
+end
+
+function D.RefreshBroker()
+  if feedObject then
+    feedObject.label = "IDATA"
+    feedObject.text = BarText()
+  end
+  FixTitanRegistry()
+end
+
+function D.InitBroker()
+  if feedObject then D.RefreshBroker() return end
+  local libStub = _G.LibStub
+  if type(libStub) ~= "function"
+    and type(libStub) ~= "table" then return end
+  local ok, ldb = pcall(libStub, "LibDataBroker-1.1", true)
+  if not ok or not ldb then return end
+  EnsureIdealCategory()
+  if ldb.GetDataObjectByName
+    and ldb.GetDataObjectByName(NAME) then
+    feedObject = ldb.GetDataObjectByName(NAME)
+    D.RefreshBroker()
+    return
+  end
+  feedObject = ldb:NewDataObject(NAME, {
+    type = "data source",
+    category = "Ideal",
+    tocname = D.ADDON_FOLDER,
+    label = "IDATA",
+    text = BarText(),
+    icon = "Interface\\Icons\\INV_Shield_06",
+    OnClick = function(frame, button)
+      if button == "RightButton" then
+        FixTitanRegistry()
+        if GameTooltip then GameTooltip:Hide() end
+        local toggle = _G.TitanPanelRightClickMenu_Toggle
+        if type(toggle) == "function" and frame then
+          pcall(toggle, frame)
+          DressMenuBackdrop()
+        else
+          D.ToggleBrokerMenu(frame)
+        end
+      elseif D.ToggleMeter then
+        D.ToggleMeter()
+      end
+    end,
+    OnTooltipShow = function(tooltip)
+      local lines = D.BrokerTooltipLines({
+        "Left click: toggle meter windows",
+        "Right click: options",
+      })
+      for _, line in ipairs(lines) do
+        tooltip:AddLine(line)
+      end
+    end,
+  })
+  -- Titan registers its plugin after login; patch then,
+  -- with settle retries (peer shape).
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+  ev:SetScript("OnEvent", function()
+    FixTitanRegistry()
+    D.RefreshBroker()
+    if C_Timer and C_Timer.After then
+      C_Timer.After(2, D.RefreshBroker)
+      C_Timer.After(10, D.RefreshBroker)
+    end
+  end)
+end

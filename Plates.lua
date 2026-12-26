@@ -1,5 +1,6 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) plate leg: blind scaled % + holder name right of the bar,
--- warning icon above the bar right-of-centre. Holder parented to the
+-- crossed-swords emblem top centre of the plate (0.4.0).
+-- Holder parented to the
 -- plate ROOT (never UnitFrame regions — IMAGE alpha-suppresses
 -- those), geometry anchored to UnitFrame.healthBar, whose geometry
 -- equals IMAGE's bar geometry. Nothing written onto Blizzard frames.
@@ -14,7 +15,15 @@ local COLOUR = {
   yellow = { 1, 0.85, 0 }, red = { 1, 0.25, 0.25 },
   blue = { 0.35, 0.6, 1 },
 }
-local ICON_TEX = "Interface\\Icons\\INV_Shield_06"
+-- Crossed swords (0.4.0, peer-proven): Classic combat
+-- glyph cell of UI-StateIcon (IMAGE family precedent;
+-- ElvUI/Grid2/BBF Forever), desaturated so the band
+-- vertex colour tints true. Unknown "?" is a second
+-- texture toggled by visibility (texcoord state never
+-- leaks across a texture swap).
+local SWORDS_TEX = "Interface\\CharacterFrame\\UI-StateIcon"
+local SWORDS_COORDS = { 0.546875, 0.921875, 0.0703125,
+  0.4453125 }
 local ICON_UNKNOWN = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 -- Outlined plate text (peer shape): reads over bright ground and
@@ -51,8 +60,17 @@ local function MakeKit(plate)
   icon:EnableMouse(false)
   local tex = icon:CreateTexture(nil, "OVERLAY")
   tex:SetAllPoints(icon)
-  tex:SetTexture(ICON_TEX)
+  tex:SetTexture(SWORDS_TEX)
+  tex:SetTexCoord(SWORDS_COORDS[1], SWORDS_COORDS[2],
+    SWORDS_COORDS[3], SWORDS_COORDS[4])
+  if tex.SetDesaturated then tex:SetDesaturated(true) end
   icon.tex = tex
+  local unknown = icon:CreateTexture(nil, "OVERLAY")
+  unknown:SetAllPoints(icon)
+  unknown:SetTexture(ICON_UNKNOWN)
+  unknown:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  unknown:Hide()
+  icon.unknown = unknown
   icon:Hide()
 
   return { holder = holder, pct = pct, who = who, icon = icon }
@@ -70,10 +88,11 @@ local function AnchorKit(kit, plate)
   kit.who:ClearAllPoints()
   kit.who:SetPoint("TOPLEFT", anchor, "RIGHT",
     D.PlateLabelOffset(), -9)
-  -- Icon above the bar, right-of-centre: clear of IMAGE's name
-  -- (above-left), chevron (above-centre) and level box (top-right).
+  -- Crossed swords top centre of the plate (Thaxtin
+  -- 0.4.0), above the name line so stacked plates still
+  -- show it; live offset check owed vs IMAGE chevron.
   kit.icon:ClearAllPoints()
-  kit.icon:SetPoint("BOTTOM", anchor, "TOPRIGHT", -30, 8)
+  kit.icon:SetPoint("BOTTOM", anchor, "TOP", 0, 16)
 end
 
 local function HideKit(kit)
@@ -111,8 +130,9 @@ local function UpdatePlate(unit, plate)
   end
 
   AnchorKit(kit, plate)
+  local db = D.DB()
 
-  if hasPct then
+  if hasPct and db.platePct ~= false then
     local ok = pcall(kit.pct.SetFormattedText, kit.pct,
       "%.0f%%", scaledPct)
     if ok then
@@ -128,7 +148,9 @@ local function UpdatePlate(unit, plate)
 
   -- Holder name: blind in instances (grey), class colour only from
   -- a readable class token. "YOU" from guarded band, never UnitIsUnit.
-  if you then
+  if db.plateHolder == false then
+    kit.who:Hide()
+  elseif you then
     kit.who:SetText("YOU")
     kit.who:SetTextColor(1, 0.25, 0.25)
     kit.who:Show()
@@ -141,7 +163,16 @@ local function UpdatePlate(unit, plate)
         local _, classToken = UnitClass(holderUnit)
         local cc = D.Readable(classToken) and RAID_CLASS_COLORS
           and RAID_CLASS_COLORS[classToken]
-        if cc then
+        -- Pet holder wears neutral grey (0.4.0), never a
+        -- class colour the client invents for it.
+        local guid = UnitGUID and UnitGUID(holderUnit)
+        local isPet = (D.Readable(guid)
+            and guid:sub(1, 4) == "Pet-")
+          or classToken == "PET"
+        if isPet then
+          kit.who:SetTextColor(D.PET_COLOUR[1],
+            D.PET_COLOUR[2], D.PET_COLOUR[3])
+        elseif cc then
           kit.who:SetTextColor(cc.r, cc.g, cc.b)
         else
           kit.who:SetTextColor(0.75, 0.75, 0.75)
@@ -168,16 +199,18 @@ local function UpdatePlate(unit, plate)
     isTank = isTank, otherTank = otherTank,
     engaged = engaged, bandSecret = bandSecret,
   })
-  if state == "hidden" then
+  if state == "hidden" or db.plateEmblem == false then
     kit.icon:Hide()
   else
     if state == "unknown" then
-      kit.icon.tex:SetTexture(ICON_UNKNOWN)
-      kit.icon.tex:SetVertexColor(1, 0.85, 0)
+      kit.icon.tex:Hide()
+      kit.icon.unknown:SetVertexColor(1, 0.85, 0)
+      kit.icon.unknown:Show()
     else
-      kit.icon.tex:SetTexture(ICON_TEX)
+      kit.icon.unknown:Hide()
       local c = COLOUR[state] or COLOUR.neutral
       kit.icon.tex:SetVertexColor(c[1], c[2], c[3])
+      kit.icon.tex:Show()
     end
     kit.icon:Show()
   end

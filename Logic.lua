@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.3.1"
+D.VERSION = "0.4.0"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 
@@ -145,6 +145,7 @@ function D.BuildThreatRows(entries)
           pct = nil, word = STATUS_WORD[e.status],
           fill = STATUS_FILL[e.status] or 0,
           warn = e.status == 1, status = e.status,
+          isPet = e.isPet == true,
         }
       end
     elseif e.status ~= nil and e.rawPct ~= nil then
@@ -153,6 +154,7 @@ function D.BuildThreatRows(entries)
         name = e.name, class = e.class, isPlayer = e.isPlayer,
         pct = pct, word = nil, fill = math.min(pct, 100),
         warn = e.status == 1, status = e.status,
+        isPet = e.isPet == true,
       }
     end
   end
@@ -293,7 +295,7 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- session both live in the one Menu, checked entries, no big
 -- header button row. Session entries grey out in Threat, which
 -- ignores the session toggle. Pure list; Meter.lua renders it.
-function D.MenuModel(state, enumTable, windowCount)
+function D.MenuModel(state, enumTable, windowCount, opts)
   state = type(state) == "table" and state or {}
   local out = { { kind = "header", label = "Mode" } }
   for _, def in ipairs(D.AvailableModes(enumTable)) do
@@ -313,6 +315,40 @@ function D.MenuModel(state, enumTable, windowCount)
   out[#out + 1] = { kind = "duplicate",
     label = "Duplicate Window", selected = false,
     enabled = (windowCount or 1) < D.MAX_WINDOWS }
+  out[#out + 1] = { kind = "sizeAll",
+    label = "Size All Windows Like This", selected = false,
+    enabled = (windowCount or 1) > 1 }
+  opts = type(opts) == "table" and opts or {}
+  out[#out + 1] = { kind = "includePets",
+    label = "Include Pets",
+    selected = opts.includePets == true, enabled = true }
+  out[#out + 1] = { kind = "lock",
+    label = "Lock Windows",
+    selected = opts.locked == true, enabled = true }
+  out[#out + 1] = { kind = "hideOOC",
+    label = "Hide Out of Combat",
+    selected = state.hideOOC == true, enabled = true }
+  out[#out + 1] = { kind = "hideSolo",
+    label = "Hide When Solo",
+    selected = state.hideSolo == true, enabled = true }
+  -- Functional ticks live in the Menu (Thaxtin 0.4.0);
+  -- appearance alone stays in Settings.
+  out[#out + 1] = { kind = "header", label = "Plates" }
+  out[#out + 1] = { kind = "plateEmblem",
+    label = "Crossed Swords Emblem",
+    selected = opts.plateEmblem ~= false, enabled = true }
+  out[#out + 1] = { kind = "plateHolder",
+    label = "Holder Name",
+    selected = opts.plateHolder ~= false, enabled = true }
+  out[#out + 1] = { kind = "platePct",
+    label = "Threat %",
+    selected = opts.platePct ~= false, enabled = true }
+  out[#out + 1] = { kind = "classIcons",
+    label = "Class Icons",
+    selected = opts.classIcons ~= false, enabled = true }
+  out[#out + 1] = { kind = "role",
+    label = "Role: " .. (opts.roleOverride or "auto"),
+    selected = false, enabled = true }
   return out
 end
 -- Which source field a mode's value column shows (0.1.5 fix:
@@ -699,7 +735,7 @@ end
 -- ONE 18px header strip (title left, small Menu + X right, the
 -- header itself is the drag surface), bars 16 high on a 17
 -- pitch directly under it, inset 3, bottom pad 3. Defaults are
--- the peer defaults: 260 wide, 10 rows, 191 tall. Min width
+-- peer width 260; fresh height five rows (0.4.0, party size). Min width
 -- fits title + Menu (44) + X (16) + gaps; min height header +
 -- 3 rows. (0.1.9 was header 52 + pitch 20 + inset 10, default
 -- 280x260 -- Thaxtin live: "still ugly... nothing like forever
@@ -730,7 +766,7 @@ function D.ResetMeter(api)
   return false
 end
 D.METER_DEFAULT_W = 260
-D.METER_DEFAULT_ROWS = 10
+D.METER_DEFAULT_ROWS = 5
 -- Pre-0.2.0 geometry, only for the one-time saved-height
 -- conversion in MigrateWindows (row count preserved).
 D.METER_OLD_HEADER_H, D.METER_OLD_PITCH, D.METER_OLD_PAD = 52, 20, 8
@@ -921,6 +957,8 @@ function D.DuplicateWindow(windows, index)
   local copy = {
     mode = src.mode, session = src.session,
     w = src.w, h = src.h, shown = true,
+    hideOOC = src.hideOOC == true,
+    hideSolo = src.hideSolo == true,
     x = type(src.x) == "number" and src.x + 24 or nil,
     y = type(src.y) == "number" and src.y - 24 or nil,
   }
@@ -1064,6 +1102,8 @@ function D.NormalizeWindow(saved, defaults, enumTable, index)
     y = type(saved.y) == "number" and saved.y or defaults.y,
     w = w, h = h,
     shown = shown,
+    hideOOC = saved.hideOOC == true,
+    hideSolo = saved.hideSolo == true,
     anchor = D.NormalizeAnchor(saved.anchor, index or 1),
   }
 end
@@ -1159,6 +1199,224 @@ function D.NextBothShown(windows)
     if win.shown ~= false then return false end
   end
   return true
+end
+
+
+-- 0.4.0 bundle pure logic --------------------------------
+-- Size every other window like the source (Thaxtin wording
+-- "Size All Windows Like This"); positions/anchors untouched,
+-- snapped followers reflow via frame anchors in Meter.lua.
+function D.SizeAllWindows(windows, index)
+  if type(windows) ~= "table"
+    or type(windows[index]) ~= "table" then return 0 end
+  local src, changed = windows[index], 0
+  for i, win in ipairs(windows) do
+    if i ~= index and type(win) == "table" then
+      win.w, win.h = src.w, src.h
+      changed = changed + 1
+    end
+  end
+  return changed
+end
+
+-- Per-window visibility (0.4.0): manual shown wins first;
+-- then Hide Out of Combat / Hide When Solo independently.
+function D.WindowVisible(state, inCombat, inGroup)
+  if type(state) ~= "table" or state.shown == false then
+    return false
+  end
+  if state.hideOOC and not inCombat then return false end
+  if state.hideSolo and not inGroup then return false end
+  return true
+end
+
+-- Appearance catalogues (0.4.0). Client font paths and bar
+-- textures proven on Forever in shipped peers (ForeverMeter
+-- 1.18.2 / EllesmereUI 10.2.3, Interface 16001): Fonts set,
+-- UI-StatusBar, WHITE8X8. Smooth/Gloss are our own shipped
+-- Media TGAs (peer shape: own media, never peer files).
+D.FONTS = {
+  { key = "default", label = "Default",
+    path = "Fonts\\FRIZQT__.TTF" },
+  { key = "arialn", label = "Arial Narrow",
+    path = "Fonts\\ARIALN.TTF" },
+  { key = "morpheus", label = "Morpheus",
+    path = "Fonts\\MORPHEUS.TTF" },
+  { key = "skurri", label = "Skurri",
+    path = "Fonts\\SKURRI.TTF" },
+}
+D.BACKGROUNDS = {
+  { key = "transparent", label = "Transparent" },
+  { key = "dark", label = "Dark" },
+  { key = "solid", label = "Solid" },
+}
+D.BAR_TEXTURES = {
+  { key = "smooth", label = "Smooth",
+    path = "Interface\\AddOns\\" .. D.ADDON_FOLDER
+      .. "\\Media\\BarSmooth" },
+  { key = "blizzard", label = "Blizzard",
+    path = "Interface\\TargetingFrame\\UI-StatusBar" },
+  { key = "gloss", label = "Gloss",
+    path = "Interface\\AddOns\\" .. D.ADDON_FOLDER
+      .. "\\Media\\BarGloss" },
+  { key = "flat", label = "Flat",
+    path = "Interface\\Buttons\\WHITE8X8" },
+}
+local function CatalogueFind(list, key)
+  for _, e in ipairs(list) do
+    if e.key == key then return e end
+  end
+  return list[1]
+end
+function D.FontDef(key) return CatalogueFind(D.FONTS, key) end
+function D.BackgroundDef(key)
+  return CatalogueFind(D.BACKGROUNDS, key)
+end
+function D.BarTextureDef(key)
+  return CatalogueFind(D.BAR_TEXTURES, key)
+end
+function D.NextInCatalogue(list, key)
+  for i, e in ipairs(list) do
+    if e.key == key then return list[i % #list + 1].key end
+  end
+  return list[1].key
+end
+function D.ClampFontSize(v)
+  if type(v) ~= "number" then return 10 end
+  return math.max(8, math.min(14, math.floor(v + 0.5)))
+end
+-- Body fill for a background choice at the opacity setting:
+-- Transparent follows opacity; Dark floors at 0.75; Solid is
+-- opaque black. Border/title chrome alphas unchanged.
+function D.BackgroundFill(key, opacity)
+  local o = D.ClampOpacity(opacity)
+  if key == "solid" then return 0, 0, 0, 1 end
+  if key == "dark" then
+    return 0.05, 0.05, 0.06, math.max(o, 0.75)
+  end
+  return 0, 0, 0, o
+end
+
+-- Pet-source identification (0.4.0, peer evidence): neither
+-- ForeverMeter nor EllesmereUI filters/merges pets in meter
+-- sessions -- Blizzard folds pet output into the owner row
+-- (peer-consistent reading, not code-proven) and the API
+-- has no isPet/owner field at source level. Best available
+-- route for a separate pet/creature row if one is emitted:
+-- readable classFilename absent/PET, readable creature ID,
+-- or readable Pet-/Creature- GUID prefix. Callers pass
+-- readable-only fields (nil = secret/absent, never read).
+-- EnemyDamageTaken sources ARE creatures: never pet-filter.
+function D.IsPetSource(class, creatureID, guid, modeKey)
+  if modeKey == "enemyDamageTaken" then return false end
+  if type(guid) == "string"
+    and (guid:sub(1, 4) == "Pet-"
+      or guid:sub(1, 9) == "Creature-") then
+    return true
+  end
+  if class == "PET" then return true end
+  if class == nil and creatureID ~= nil then return true end
+  return false
+end
+-- Pets wear neutral grey everywhere (Thaxtin 0.4.0: no
+-- paladin-pink voidwalker), bars and holder name alike.
+D.PET_COLOUR = { 0.62, 0.62, 0.62 }
+
+-- Appearance scope (Thaxtin 0.4.0): each property settable
+-- for All Windows or one window. Per-window override wins;
+-- setting All writes the global AND clears per-window
+-- overrides for that property, so All truly means all.
+D.APPEARANCE_KEYS = { "font", "fontSize", "background",
+  "barTexture" }
+function D.AppearanceDefaults()
+  return { font = "default", fontSize = 10,
+    background = "transparent", barTexture = "smooth" }
+end
+function D.NormalizeAppearance(db)
+  db = type(db) == "table" and db or {}
+  local app = type(db.appearance) == "table"
+    and db.appearance or {}
+  app.all = type(app.all) == "table" and app.all or {}
+  app.windows = type(app.windows) == "table"
+    and app.windows or {}
+  local defs = D.AppearanceDefaults()
+  for _, k in ipairs(D.APPEARANCE_KEYS) do
+    if app.all[k] == nil then
+      -- Migrate flat 0.4.0-dev keys if present.
+      app.all[k] = db[k] ~= nil and db[k] or defs[k]
+    end
+  end
+  app.all.font = D.FontDef(app.all.font).key
+  app.all.fontSize = D.ClampFontSize(app.all.fontSize)
+  app.all.background = D.BackgroundDef(app.all.background).key
+  app.all.barTexture = D.BarTextureDef(app.all.barTexture).key
+  for i, w in pairs(app.windows) do
+    if type(w) ~= "table" then
+      app.windows[i] = nil
+    else
+      if w.font ~= nil then w.font = D.FontDef(w.font).key end
+      if w.fontSize ~= nil then
+        w.fontSize = D.ClampFontSize(w.fontSize)
+      end
+      if w.background ~= nil then
+        w.background = D.BackgroundDef(w.background).key
+      end
+      if w.barTexture ~= nil then
+        w.barTexture = D.BarTextureDef(w.barTexture).key
+      end
+    end
+  end
+  db.appearance = app
+  return app
+end
+function D.AppearanceFor(db, index)
+  local app = D.NormalizeAppearance(db)
+  local out = {}
+  local over = app.windows[index] or {}
+  for _, k in ipairs(D.APPEARANCE_KEYS) do
+    out[k] = over[k] ~= nil and over[k] or app.all[k]
+  end
+  return out
+end
+-- scope: "all" or window index. Returns true if written.
+function D.SetAppearance(db, scope, key, value)
+  local valid = false
+  for _, k in ipairs(D.APPEARANCE_KEYS) do
+    if k == key then valid = true end
+  end
+  if not valid then return false end
+  local app = D.NormalizeAppearance(db)
+  if scope == "all" then
+    app.all[key] = value
+    for _, w in pairs(app.windows) do w[key] = nil end
+  elseif type(scope) == "number" and scope >= 1 then
+    app.windows[scope] = app.windows[scope] or {}
+    app.windows[scope][key] = value
+  else
+    return false
+  end
+  D.NormalizeAppearance(db)
+  return true
+end
+
+-- Broker/minimap menu model (SOP section 17 mirror): open
+-- entry plus frequent ticks, same order both surfaces.
+-- windows: saved states; opts: includePets, locked.
+function D.BrokerMenuModel(windows, opts)
+  opts = type(opts) == "table" and opts or {}
+  local out = { { kind = "open", label = "Open the panel",
+    selected = false, enabled = true } }
+  out[#out + 1] = { kind = "includePets",
+    label = "Include Pets",
+    selected = opts.includePets == true, enabled = true }
+  out[#out + 1] = { kind = "lock", label = "Lock Windows",
+    selected = opts.locked == true, enabled = true }
+  for i, win in ipairs(windows or {}) do
+    out[#out + 1] = { kind = "window", index = i,
+      label = i .. ". " .. D.ModeLabel(win.mode),
+      selected = win.shown ~= false, enabled = true }
+  end
+  return out
 end
 
 D.BuildDamageRows = D.BuildMeterRows -- 0.1.1 name, kept
