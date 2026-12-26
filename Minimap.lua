@@ -3,10 +3,12 @@
 -- the mirror menu (SOP 17, same entries as Titan), drag
 -- moves it around the minimap edge. Hideable
 -- from Settings
--- (the only hide route). Icon is a game texture, never the seal.
+-- (the only hide route). Icon is our own crossed-swords
+-- art (Media/IDATASwords.tga, 128x128; IDLE IdealEye
+-- precedent), never the seal.
 
 local D = IDATA
-local MINIMAP_ICON = "Interface\\Icons\\INV_Shield_06"
+local MINIMAP_ICON = D.BUTTON_ICON
 local button, dragMoved = nil, false
 
 local function UpdatePosition()
@@ -48,8 +50,7 @@ function D.InitMinimap()
   local icon = button:CreateTexture(nil, "ARTWORK")
   icon:SetSize(20, 20)
   icon:SetPoint("CENTER", button, "CENTER", 0, 0)
-  icon:SetTexture(MINIMAP_ICON)
-  icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  icon:SetTexture(MINIMAP_ICON) -- full-bleed art, no crop
 
   local border = button:CreateTexture(nil, "OVERLAY")
   border:SetSize(54, 54)

@@ -187,7 +187,7 @@ function D.InitBroker()
     tocname = D.ADDON_FOLDER,
     label = "IDATA",
     text = BarText(),
-    icon = "Interface\\Icons\\INV_Shield_06",
+    icon = D.BUTTON_ICON, -- own art; Titan placeholder lesson (IDLE)
     OnClick = function(frame, button)
       if button == "RightButton" then
         FixTitanRegistry()

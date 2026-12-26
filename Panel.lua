@@ -30,6 +30,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.1", "The minimap and Titan buttons wear our "
+    .. "own crossed swords now -- silver blades, gold "
+    .. "hilts on crimson, matching the plate emblem -- "
+    .. "instead of a borrowed game shield." },
   { "0.4.0", "A big bundle. Size All Windows Like This "
     .. "joins Duplicate Window in the Menu, and a fresh "
     .. "window opens sized for a party of five. Include "

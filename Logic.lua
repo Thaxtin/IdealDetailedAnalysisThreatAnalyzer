@@ -5,9 +5,11 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.0"
+D.VERSION = "0.4.1"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
+-- Custom button art (0.4.1): one path, minimap + Titan.
+D.BUTTON_ICON = "Interface\\AddOns\\IdealDetailedAnalysisThreatAnalyzer\\Media\\IDATASwords"
 
 -- Band (UnitThreatSituation 0-3, readable) -> warning icon state.
 -- opts: isTank (bool), otherTank (bool, another tank/pet holds it),
