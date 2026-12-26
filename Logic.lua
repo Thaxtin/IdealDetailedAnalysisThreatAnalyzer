@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.19"
+D.VERSION = "0.4.20"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -75,7 +75,7 @@ end
 D.THREAT_TITLE_NAME_MAX = 24
 function D.ThreatTitle(index, name)
   local prefix = tostring(index or 1)
-    .. " \226\128\148 Threat"
+    .. ". Threat"
   if type(name) ~= "string" or name == "" then
     return prefix .. " (no target)"
   end

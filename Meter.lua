@@ -423,7 +423,7 @@ local function RenderBlizzard(win, def)
   local state = win.state
   local sessionLabel = state.session == "overall"
     and "Overall" or "Current"
-  win.titleText:SetText(win.index .. " \226\128\148 "
+  win.titleText:SetText(win.index .. ". "
     .. def.label .. " (" .. sessionLabel .. ")")
   local enumTable = Enum and Enum.DamageMeterType or nil
   local meterType = enumTable and enumTable[def.enum] or nil
@@ -434,7 +434,7 @@ local function RenderBlizzard(win, def)
   if not (C_DamageMeter
     and C_DamageMeter.GetCombatSessionFromType)
     or sessionType == nil or meterType == nil then
-    win.titleText:SetText(win.index .. " \226\128\148 "
+    win.titleText:SetText(win.index .. ". "
       .. def.label .. " unavailable")
     HideRows(win)
     return
@@ -662,7 +662,7 @@ local function RenderThreat(win)
   local enemy = EnemyToken()
   if not enemy then
     win.titleText:SetText(win.index
-      .. " \226\128\148 Threat (no target)")
+      .. ". Threat (no target)")
     HideRows(win)
     return
   end
@@ -699,7 +699,7 @@ local function RenderThreat(win)
   local built = D.BuildThreatRows(entries)
   if #built == 0 then
     win.titleText:SetText(win.index
-      .. " \226\128\148 Threat unavailable")
+      .. ". Threat unavailable")
   else
     -- ForeverMeter title shape: target name in the title. Readable
     -- name truncated in Logic; secret name blind-sunk untouched
@@ -709,15 +709,15 @@ local function RenderThreat(win)
       win.titleText:SetText(D.ThreatTitle(win.index, enemyName))
     elseif enemyName ~= nil then
       local ok = pcall(win.titleText.SetFormattedText,
-        win.titleText, "%d \226\128\148 Threat - %s",
+        win.titleText, "%d. Threat - %s",
         win.index, enemyName)
       if not ok then
         win.titleText:SetText(win.index
-          .. " \226\128\148 Threat")
+          .. ". Threat")
       end
     else
       win.titleText:SetText(win.index
-        .. " \226\128\148 Threat")
+        .. ". Threat")
     end
   end
   win.totalRows = #built
@@ -760,7 +760,7 @@ end
 
 local function RenderTest(win, def)
   win.titleText:SetText(win.index
-    .. " \226\128\148 " .. def.label .. " (Test)")
+    .. ". " .. def.label .. " (Test)")
   local rows = D.TestDisplayRows(def.key)
   win.totalRows = #rows
   win.scroll = D.ClampScroll(win.scroll, win.totalRows,

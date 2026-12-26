@@ -31,6 +31,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.20", "Meter window titles read \"1. DPS "
+    .. "(Current)\" now -- window number, mode and "
+    .. "session caption, dot form. Threat and Test "
+    .. "titles match. " },
   { "0.4.19", "Meter window titles are trimmed: "
     .. "just the window number, mode and session -- "
     .. "\"1 \226\128\148 DPS (Current)\" -- no IDATA prefix "
