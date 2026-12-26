@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.6"
+D.VERSION = "0.4.7"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.

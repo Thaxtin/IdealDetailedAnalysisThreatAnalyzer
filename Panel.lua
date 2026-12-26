@@ -30,6 +30,9 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.7", "Panel spacing fixed: the note under "
+    .. "Appearance no longer overlaps the footer at the "
+    .. "bottom of the Settings tab." },
   { "0.4.6", "Button clicks follow the family standard: "
     .. "left click on the minimap or Titan button opens "
     .. "the panel, right click opens Options with Show "
@@ -400,9 +403,15 @@ end
 
 local function BuildPanel()
   -- SOP sections 1 + 14: frame, backdrop, 560x450 floor.
+  -- Height 664: Settings content ends with the Appearance
+  -- note at panel offset -592 (two small lines to about
+  -- -616); at 620 it collided with the SOP footer (bottom
+  -- 14, top about 26 above the edge). 664 leaves the note
+  -- about 48 above the bottom, clear of the footer
+  -- (Thaxtin screenshot 2026-12-26, 0.4.7).
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 620)
+  panel:SetSize(560, 664)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
