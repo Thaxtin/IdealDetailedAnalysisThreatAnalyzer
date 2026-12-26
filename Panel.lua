@@ -32,6 +32,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.36", "One way into a meter window's menu "
+    .. "now: the Menu button in its header. The "
+    .. "right-click duplicate on the window itself is "
+    .. "gone -- drag the header to move, Menu for "
+    .. "everything else. Right-clicking the minimap "
+    .. "or Titan button still opens Options, "
+    .. "unchanged." },
   { "0.4.35", "The crossed swords now sit clear "
     .. "above the debuff dots over enemy nameplates "
     .. "instead of inside them, so the yellow and red "

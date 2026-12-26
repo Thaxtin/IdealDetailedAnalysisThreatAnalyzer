@@ -1659,7 +1659,7 @@ BuildWindow = function(index)
   header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
   header:SetHeight(D.METER_HEADER_H - 2)
   header:RegisterForDrag("LeftButton")
-  header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  header:RegisterForClicks("LeftButtonUp")
   header:SetScript("OnDragStart", OnHeaderDragStart)
   header:SetScript("OnDragStop", OnHeaderDragStop)
   local headerHi = header:CreateTexture(nil, "HIGHLIGHT")
@@ -1679,10 +1679,9 @@ BuildWindow = function(index)
   header:SetScript("OnLeave", function()
     if GameTooltip then GameTooltip:Hide() end
   end)
-  -- Right-click header opens the Menu too (peer shape).
-  header:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then ToggleModeMenu(win) end
-  end)
+  -- Menu button is the sole window-menu entry (0.4.36,
+  -- Thaxtin 04:24 EST): no right-click duplicate on the
+  -- window. Minimap/Titan right-click menus unchanged.
   win.header = header
   win.headerBg = header:CreateTexture(nil, "BACKGROUND")
   win.headerBg:SetAllPoints(header)
