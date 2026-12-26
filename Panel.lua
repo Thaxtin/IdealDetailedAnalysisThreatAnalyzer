@@ -34,6 +34,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.51", "Include Pets sits at the bottom of "
+    .. "the Menu Modes section now, indented under "
+    .. "Session -- it shapes every mode's rows, so it "
+    .. "belongs with the modes, not Window. Still off "
+    .. "by default." },
   { "0.4.50", "Warning sounds live in Settings only "
     .. "now: the enable tick and the Yellow and Red "
     .. "sound pickers are together under Warning Sounds "

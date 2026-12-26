@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.50"
+D.VERSION = "0.4.51"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -515,6 +515,13 @@ function D.MenuModel(state, enumTable, windowCount, opts)
         selected = (state.session or "current") == sess,
         enabled = not threat })
     end
+    -- Include Pets last in Modes, indented (0.4.51,
+    -- Thaxtin 06:37 EST): it shapes every mode's rows
+    -- (Damage, Threat, Healing), so it is a modifier
+    -- under Modes, not a Window entry. Default off.
+    add({ kind = "includePets",
+      label = "    Include Pets",
+      selected = opts.includePets == true, enabled = true })
   end
   -- Functional ticks live in the Menu (Thaxtin 0.4.0);
   -- appearance alone stays in Settings.
@@ -542,9 +549,6 @@ function D.MenuModel(state, enumTable, windowCount, opts)
     add({ kind = "defaultSize",
       label = "Default Window Size", selected = false,
       enabled = true })
-    add({ kind = "includePets",
-      label = "Include Pets",
-      selected = opts.includePets == true, enabled = true })
     add({ kind = "lock",
       label = "Lock Windows",
       selected = opts.locked == true, enabled = true })
