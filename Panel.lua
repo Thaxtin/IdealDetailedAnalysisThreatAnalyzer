@@ -31,6 +31,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.17", "The locked-window lock is the "
+    .. "familiar gold padlock now, with nothing behind "
+    .. "it -- just the lock in the corner, no dark "
+    .. "square. Same size, easier on the eyes." },
   { "0.4.16", "The locked-window lock is big now -- "
     .. "no magnifying glass needed. It sits in the "
     .. "bottom-right corner at full size whenever "
