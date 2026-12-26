@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.29"
+D.VERSION = "0.4.30"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -338,6 +338,9 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   out[#out + 1] = { kind = "sizeAll",
     label = "Size All Windows Like This", selected = false,
     enabled = (windowCount or 1) > 1 }
+  out[#out + 1] = { kind = "defaultSize",
+    label = "Default Window Size", selected = false,
+    enabled = true }
   opts = type(opts) == "table" and opts or {}
   out[#out + 1] = { kind = "includePets",
     label = "Include Pets",
@@ -1510,6 +1513,39 @@ function D.SizeAllWindows(windows, index)
   return changed
 end
 
+-- Default Window Size (0.4.30, Thaxtin quicky): fresh
+-- default 260 wide, five rows tall at the window's own
+-- bar height (106 at the usual 16). Position/anchor
+-- untouched; snapped followers reflow via frame anchors
+-- in Meter.lua. One window from its Menu; every window
+-- from the mirror right-click menus.
+function D.DefaultWindowSize(db, index)
+  local barHeight = D.AppearanceFor(db, index).barHeight
+  return D.METER_DEFAULT_W,
+    D.MeterDefaultHeight(barHeight)
+end
+function D.ResetWindowToDefaultSize(db, index)
+  if type(db) ~= "table" or type(db.windows) ~= "table"
+    or type(db.windows[index]) ~= "table" then
+    return false
+  end
+  local win = db.windows[index]
+  win.w, win.h = D.DefaultWindowSize(db, index)
+  return true
+end
+function D.ResetAllWindowsToDefaultSize(db)
+  if type(db) ~= "table" or type(db.windows) ~= "table" then
+    return 0
+  end
+  local changed = 0
+  for i in ipairs(db.windows) do
+    if D.ResetWindowToDefaultSize(db, i) then
+      changed = changed + 1
+    end
+  end
+  return changed
+end
+
 -- Per-window visibility (0.4.0): manual shown wins first;
 -- then Hide Out of Combat / Hide When Solo independently.
 -- Show All Windows override (0.4.14) bypasses only the two
@@ -1764,6 +1800,9 @@ function D.BrokerMenuModel(windows, opts)
     selected = opts.includePets == true, enabled = true }
   out[#out + 1] = { kind = "lock", label = "Lock Windows",
     selected = opts.locked == true, enabled = true }
+  out[#out + 1] = { kind = "defaultSize",
+    label = "Default Window Size",
+    selected = false, enabled = true }
   for i, win in ipairs(windows or {}) do
     out[#out + 1] = { kind = "window", index = i,
       label = i .. ". " .. D.ModeLabel(win.mode),

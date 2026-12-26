@@ -32,6 +32,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.30", "Default Window Size joins the menus: "
+    .. "pick it in a window's Menu to put that window "
+    .. "back to the fresh-install size -- five rows "
+    .. "tall at your bar height -- or in the minimap / "
+    .. "Titan right-click menu to reset every window at "
+    .. "once. Positions stay put; snapped windows "
+    .. "reflow flush." },
   { "0.4.29", "Right-clicking the Titan Panel or "
     .. "minimap button puts the hover tooltip away "
     .. "first now, so the options menu opens in front "

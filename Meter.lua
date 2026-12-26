@@ -1214,6 +1214,40 @@ function D.SizeAllMeterWindows(index)
   return true
 end
 
+-- Default Window Size (0.4.30): this window from its
+-- Menu, every window from the mirror menus. Sizes reset
+-- in Logic; frames resize in place, PositionWindows
+-- re-seats absolute points unchanged and snapped
+-- followers reflow flush via their frame anchors.
+local function ApplyDefaultSizes()
+  for _, win in ipairs(windows) do
+    local st = RefreshState(win)
+    win.frame:SetSize(st.w, st.h)
+    Layout(win)
+    ApplyAppearance(win)
+  end
+  PositionWindows()
+  dirty = true
+  RenderAll()
+end
+function D.DefaultMeterWindowSize(index)
+  if not windows[1] then D.InitMeter() end
+  if not windows[index] then return false end
+  if not D.ResetWindowToDefaultSize(D.DB(), index) then
+    return false
+  end
+  ApplyDefaultSizes()
+  return true
+end
+function D.DefaultAllMeterWindowSizes()
+  if not windows[1] then D.InitMeter() end
+  if D.ResetAllWindowsToDefaultSize(D.DB()) == 0 then
+    return false
+  end
+  ApplyDefaultSizes()
+  return true
+end
+
 -- Solid dark own mode menu (family menu shape: black background,
 -- cream entries, gold header, selected entry gold with a tick).
 -- One shared menu; menuOwner is the window it edits. Entries
@@ -1325,6 +1359,10 @@ local function ToggleModeMenu(win)
           elseif entry.kind == "sizeAll" then
             HideModeMenu()
             D.SizeAllMeterWindows(win.index)
+            return
+          elseif entry.kind == "defaultSize" then
+            HideModeMenu()
+            D.DefaultMeterWindowSize(win.index)
             return
           elseif entry.kind == "includePets" then
             D.SetIncludePets(not D.DB().includePets)

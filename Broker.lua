@@ -61,6 +61,10 @@ local function MenuAction(entry)
     D.SetIncludePets(not D.DB().includePets)
   elseif entry.kind == "lock" then
     D.SetLocked(not D.DB().locked)
+  elseif entry.kind == "defaultSize" then
+    if D.DefaultAllMeterWindowSizes then
+      D.DefaultAllMeterWindowSizes()
+    end
   elseif entry.kind == "window" then
     D.SetMeterWindowShown(entry.index,
       not D.MeterWindowShown(entry.index))
@@ -113,6 +117,7 @@ function D.ToggleBrokerMenu(anchor)
       info.checked = entry.selected
       info.notCheckable = entry.kind == "meters"
         or entry.kind == "showAll"
+        or entry.kind == "defaultSize"
       info.isNotRadio = true
       info.keepShownOnClick = true
       local e = entry
@@ -141,7 +146,8 @@ local function PrepareTitanMenu()
         text = entry.label,
         checked = entry.selected,
         notCheckable = entry.kind == "meters"
-          or entry.kind == "showAll",
+          or entry.kind == "showAll"
+          or entry.kind == "defaultSize",
         isNotRadio = true,
         keepShownOnClick = true,
         func = function() MenuAction(e) end,
