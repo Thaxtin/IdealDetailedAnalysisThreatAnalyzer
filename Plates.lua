@@ -56,7 +56,11 @@ local function MakeKit(plate)
   who:Hide()
 
   local icon = CreateFrame("Frame", nil, holder)
-  icon:SetSize(24, 24)
+  -- 36px (0.4.34, Thaxtin 04:14 EST dungeon: red swords
+  -- visible but small; 1.5x the old 24). Bottom anchor
+  -- unchanged, so it grows upward clear of the plate;
+  -- tex/unknown/secret layers SetAllPoints follow.
+  icon:SetSize(36, 36)
   icon:EnableMouse(false)
   local tex = icon:CreateTexture(nil, "OVERLAY")
   tex:SetAllPoints(icon)

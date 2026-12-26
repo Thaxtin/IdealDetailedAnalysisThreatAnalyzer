@@ -32,6 +32,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.34", "The crossed swords over enemy "
+    .. "nameplates are bigger -- half again their old "
+    .. "size, still top centre of the plate, so the "
+    .. "yellow and red warning reads at a glance in a "
+    .. "busy pull. Same colours, same meaning: yellow "
+    .. "closing on the tank, red once the mob is on "
+    .. "you, nothing while you are safe." },
   { "0.4.33", "Long names stay on one line in the "
     .. "meter windows now. A name too long for its bar "
     .. "truncates with an ellipsis instead of wrapping "
