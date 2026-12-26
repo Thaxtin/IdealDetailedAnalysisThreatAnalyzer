@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.41"
+D.VERSION = "0.4.42"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -421,94 +421,161 @@ function D.NextSession(session)
 end
 function D.ValidSession(s) return s == "current" or s == "overall" end
 
+-- Menu categories (0.4.42, Thaxtin 06:23 EST:
+-- "categorize menu with windows, plates, modes with a
+-- collapse"): the window Menu is three collapsible
+-- sections -- Modes (modes + session), Window (window
+-- actions/ticks), Plates (plate ticks, sounds, role) --
+-- under the Settings entry. Open/closed is SAVED
+-- (db.menuSections), so the menu reopens the way it was
+-- left; fresh defaults Modes open, Window/Plates closed,
+-- one click on a header expands either. A nil sections
+-- table (bench/legacy callers) reads all-open so no
+-- entry is ever silently hidden by missing state.
+D.MENU_SECTIONS = {
+  { key = "modes", label = "Modes", defaultOpen = true },
+  { key = "window", label = "Window", defaultOpen = false },
+  { key = "plates", label = "Plates", defaultOpen = false },
+}
+function D.MenuSectionOpen(sections, key)
+  if type(sections) ~= "table" then return true end
+  if type(sections[key]) == "boolean" then
+    return sections[key]
+  end
+  for _, def in ipairs(D.MENU_SECTIONS) do
+    if def.key == key then return def.defaultOpen end
+  end
+  return true
+end
+function D.NormalizeMenuSections(db)
+  db = type(db) == "table" and db or {}
+  if type(db.menuSections) ~= "table" then
+    db.menuSections = {}
+  end
+  for _, def in ipairs(D.MENU_SECTIONS) do
+    if type(db.menuSections[def.key]) ~= "boolean" then
+      db.menuSections[def.key] = def.defaultOpen
+    end
+  end
+  return db
+end
+function D.ToggleMenuSection(db, key)
+  db = D.NormalizeMenuSections(db)
+  for _, def in ipairs(D.MENU_SECTIONS) do
+    if def.key == key then
+      db.menuSections[key] = not db.menuSections[key]
+      return db.menuSections[key]
+    end
+  end
+  return nil
+end
+
 -- Window Menu model (0.2.0, ForeverMeter header shape): mode and
 -- session both live in the one Menu, checked entries, no big
 -- header button row. Session entries grey out in Threat, which
 -- ignores the session toggle. Pure list; Meter.lua renders it.
 function D.MenuModel(state, enumTable, windowCount, opts)
   state = type(state) == "table" and state or {}
+  opts = type(opts) == "table" and opts or {}
   -- Settings first (0.4.41, Thaxtin 06:21 EST): a plainly
   -- labelled way from any window Menu to the panel's
   -- Settings tab -- appearance and warning-sound choices
   -- live there, and nothing in the Menu said so.
   local out = { { kind = "settings", label = "Settings",
-      selected = false, enabled = true },
-    { kind = "header", label = "Mode" } }
-  for _, def in ipairs(D.AvailableModes(enumTable)) do
-    out[#out + 1] = { kind = "mode", key = def.key,
-      label = def.label, selected = state.mode == def.key,
-      enabled = true }
+      selected = false, enabled = true } }
+  local function section(key)
+    local open = D.MenuSectionOpen(opts.menuSections, key)
+    for _, def in ipairs(D.MENU_SECTIONS) do
+      if def.key == key then
+        out[#out + 1] = { kind = "section", key = key,
+          label = def.label, open = open,
+          selected = false, enabled = true }
+      end
+    end
+    return open
   end
-  out[#out + 1] = { kind = "header", label = "Session" }
-  local threat = state.mode == "threat"
-    or state.mode == "lootRolls"
-  for _, sess in ipairs({ "current", "overall" }) do
-    out[#out + 1] = { kind = "session", key = sess,
-      label = sess == "current" and "Current fight" or "Overall",
-      selected = (state.session or "current") == sess,
-      enabled = not threat }
+  local function add(entry) out[#out + 1] = entry end
+  if section("modes") then
+    for _, def in ipairs(D.AvailableModes(enumTable)) do
+      add({ kind = "mode", key = def.key,
+        label = def.label, selected = state.mode == def.key,
+        enabled = true })
+    end
+    add({ kind = "header", label = "Session" })
+    local threat = state.mode == "threat"
+      or state.mode == "lootRolls"
+    for _, sess in ipairs({ "current", "overall" }) do
+      add({ kind = "session", key = sess,
+        label = sess == "current" and "Current fight"
+          or "Overall",
+        selected = (state.session or "current") == sess,
+        enabled = not threat })
+    end
   end
-  out[#out + 1] = { kind = "header", label = "Window" }
-  out[#out + 1] = { kind = "duplicate",
-    label = "Duplicate Window", selected = false,
-    enabled = (windowCount or 1) < D.MAX_WINDOWS }
-  out[#out + 1] = { kind = "sizeAll",
-    label = "Size All Windows Like This", selected = false,
-    enabled = (windowCount or 1) > 1 }
-  out[#out + 1] = { kind = "defaultSize",
-    label = "Default Window Size", selected = false,
-    enabled = true }
-  opts = type(opts) == "table" and opts or {}
-  out[#out + 1] = { kind = "includePets",
-    label = "Include Pets",
-    selected = opts.includePets == true, enabled = true }
-  out[#out + 1] = { kind = "lock",
-    label = "Lock Windows",
-    selected = opts.locked == true, enabled = true }
-  out[#out + 1] = { kind = "autoReset",
-    label = "Auto-Reset in Instance",
-    selected = opts.autoResetInstance ~= false,
-    enabled = true }
-  out[#out + 1] = { kind = "hideOOC",
-    label = "Hide Out of Combat",
-    selected = state.hideOOC == true, enabled = true }
-  out[#out + 1] = { kind = "hideSolo",
-    label = "Hide When Solo",
-    selected = state.hideSolo == true, enabled = true }
+  if section("window") then
+    add({ kind = "duplicate",
+      label = "Duplicate Window", selected = false,
+      enabled = (windowCount or 1) < D.MAX_WINDOWS })
+    add({ kind = "sizeAll",
+      label = "Size All Windows Like This", selected = false,
+      enabled = (windowCount or 1) > 1 })
+    add({ kind = "defaultSize",
+      label = "Default Window Size", selected = false,
+      enabled = true })
+    add({ kind = "includePets",
+      label = "Include Pets",
+      selected = opts.includePets == true, enabled = true })
+    add({ kind = "lock",
+      label = "Lock Windows",
+      selected = opts.locked == true, enabled = true })
+    add({ kind = "autoReset",
+      label = "Auto-Reset in Instance",
+      selected = opts.autoResetInstance ~= false,
+      enabled = true })
+    add({ kind = "hideOOC",
+      label = "Hide Out of Combat",
+      selected = state.hideOOC == true, enabled = true })
+    add({ kind = "hideSolo",
+      label = "Hide When Solo",
+      selected = state.hideSolo == true, enabled = true })
+    add({ kind = "classIcons",
+      label = "Class Icons",
+      selected = opts.classIcons ~= false, enabled = true })
+  end
   -- Functional ticks live in the Menu (Thaxtin 0.4.0);
   -- appearance alone stays in Settings.
-  out[#out + 1] = { kind = "header", label = "Plates" }
-  out[#out + 1] = { kind = "plateEmblem",
-    label = "Crossed Swords Emblem",
-    selected = opts.plateEmblem ~= false, enabled = true }
-  out[#out + 1] = { kind = "plateHolder",
-    label = "Holder Name",
-    selected = opts.plateHolder ~= false, enabled = true }
-  out[#out + 1] = { kind = "platePct",
-    label = "Threat %",
-    selected = opts.platePct ~= false, enabled = true }
-  out[#out + 1] = { kind = "warningSounds",
-    label = "Warning Sounds",
-    selected = opts.warningSounds == true, enabled = true }
-  -- Compact sound pickers beside the tick (0.4.39): click
-  -- cycles the catalogue and previews; Settings dropdowns
-  -- stay the full picker and read the same saved fields.
-  local yellowDef = D.WarningSoundDef(opts.warningSoundYellow)
-    or D.WarningSoundDef("lightPing")
-  local redDef = D.WarningSoundDef(opts.warningSoundRed)
-    or D.WarningSoundDef("raidWarning")
-  out[#out + 1] = { kind = "warningSoundYellow",
-    label = "Yellow Sound: " .. yellowDef.label,
-    selected = false, enabled = true }
-  out[#out + 1] = { kind = "warningSoundRed",
-    label = "Red Sound: " .. redDef.label,
-    selected = false, enabled = true }
-  out[#out + 1] = { kind = "classIcons",
-    label = "Class Icons",
-    selected = opts.classIcons ~= false, enabled = true }
-  out[#out + 1] = { kind = "role",
-    label = "Role: " .. (opts.roleOverride or "auto"),
-    selected = false, enabled = true }
+  if section("plates") then
+    add({ kind = "plateEmblem",
+      label = "Crossed Swords Emblem",
+      selected = opts.plateEmblem ~= false, enabled = true })
+    add({ kind = "plateHolder",
+      label = "Holder Name",
+      selected = opts.plateHolder ~= false, enabled = true })
+    add({ kind = "platePct",
+      label = "Threat %",
+      selected = opts.platePct ~= false, enabled = true })
+    add({ kind = "warningSounds",
+      label = "Warning Sounds",
+      selected = opts.warningSounds == true, enabled = true })
+    -- Compact sound pickers beside the tick (0.4.39):
+    -- click cycles the catalogue and previews; Settings
+    -- dropdowns stay the full picker and read the same
+    -- saved fields.
+    local yellowDef = D.WarningSoundDef(
+      opts.warningSoundYellow)
+      or D.WarningSoundDef("lightPing")
+    local redDef = D.WarningSoundDef(opts.warningSoundRed)
+      or D.WarningSoundDef("raidWarning")
+    add({ kind = "warningSoundYellow",
+      label = "Yellow Sound: " .. yellowDef.label,
+      selected = false, enabled = true })
+    add({ kind = "warningSoundRed",
+      label = "Red Sound: " .. redDef.label,
+      selected = false, enabled = true })
+    add({ kind = "role",
+      label = "Role: " .. (opts.roleOverride or "auto"),
+      selected = false, enabled = true })
+  end
   return out
 end
 -- Which source field a mode's value column shows (0.1.5 fix:
@@ -1620,11 +1687,14 @@ function D.FreshDB()
     warningSounds = false,
     warningSoundYellow = "lightPing",
     warningSoundRed = "raidWarning",
+    menuSections = { modes = true, window = false,
+      plates = false },
     plateDefaults0410 = true,
     autoResetDefault0411 = true,
   }
   D.NormalizeAppearance(db)
   D.NormalizeWarningSounds(db)
+  D.NormalizeMenuSections(db)
   D.MigrateWindows(db, nil)
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)
   return db

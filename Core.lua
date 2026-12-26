@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.41 (Settings entry in window Menu).
+-- Build 0.4.42 (collapsible Menu categories).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -97,6 +97,7 @@ function D.DB()
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)
   D.NormalizeAppearance(db)
   D.NormalizeWarningSounds(db)
+  D.NormalizeMenuSections(db)
   if not D.ValidRoleOverride(db.roleOverride) then
     db.roleOverride = "auto"
   end

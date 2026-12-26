@@ -1513,7 +1513,8 @@ local function ToggleModeMenu(win)
       warningSounds = D.DB().warningSounds,
       warningSoundYellow = D.DB().warningSoundYellow,
       warningSoundRed = D.DB().warningSoundRed,
-      roleOverride = D.DB().roleOverride })
+      roleOverride = D.DB().roleOverride,
+      menuSections = D.DB().menuSections })
   for i, btn in ipairs(menuBtns) do
     local entry = model[i]
     if entry then
@@ -1523,6 +1524,21 @@ local function ToggleModeMenu(win)
         btn.label:SetTextColor(0.83, 0.69, 0.22) -- gold header
         btn:EnableMouse(false)
         btn:SetScript("OnClick", nil)
+      elseif entry.kind == "section" then
+        -- Collapsible category (0.4.42): gold heading,
+        -- v open / > closed, click folds or unfolds and
+        -- the menu reopens in place at its new height.
+        btn:EnableMouse(true)
+        btn.label:SetText((entry.open and "v " or "> ")
+          .. entry.label)
+        btn.label:SetTextColor(0.83, 0.69, 0.22)
+        btn:SetScript("OnClick", function()
+          local ok, err = pcall(function()
+            D.ToggleMenuSection(D.DB(), entry.key)
+            ToggleModeMenu(win) ToggleModeMenu(win)
+          end)
+          if not ok then HideModeMenu() error(err, 0) end
+        end)
       else
         btn:EnableMouse(true)
         btn.label:SetText((entry.selected and "> " or "  ")

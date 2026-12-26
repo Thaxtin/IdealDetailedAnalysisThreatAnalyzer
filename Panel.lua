@@ -33,6 +33,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.42", "The window Menu is categorized now: "
+    .. "Modes, Window and Plates, each a heading you "
+    .. "can click to collapse or expand. Modes starts "
+    .. "open, Window and Plates closed, and the Menu "
+    .. "remembers how you left it. Settings still sits "
+    .. "at the top, and every entry is still there -- "
+    .. "just folded away until you want it." },
   { "0.4.41", "Settings now sits at the top of every "
     .. "window's Menu. Click it and the panel opens "
     .. "straight on the Settings tab -- appearance, "
