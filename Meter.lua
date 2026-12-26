@@ -24,6 +24,12 @@ local dirty = true
 -- combat/group state actually changes (ticks re-apply) or
 -- when Show Meters is toggled. Never saved.
 local showAllOverride = false
+-- Test Display (0.4.15): session-only sample rows in every
+-- window for appearance judging. Never saved; closing the
+-- panel or unticking returns live data. While on, real
+-- session/threat data is not read for display and Reset
+-- is a no-op, so sample judging can never wipe a run.
+local testDisplay = false
 local lastVisibilityCombat, lastVisibilityGroup = nil, nil
 -- Death identity cache (0.2.8): session-only, cleared on
 -- Reset; see Logic.lua CountRows.
@@ -738,6 +744,54 @@ local function RenderThreat(win)
   UpdateScrollbar(win)
 end
 
+local function RenderTest(win, def)
+  win.titleText:SetText("IDATA " .. win.index
+    .. " \226\128\148 " .. def.label .. " (Test)")
+  local rows = D.TestDisplayRows(def.key)
+  win.totalRows = #rows
+  win.scroll = D.ClampScroll(win.scroll, win.totalRows,
+    win.visibleRows)
+  for i, r in ipairs(win.rows) do
+    local idx = i + win.scroll
+    local row = i <= win.visibleRows and rows[idx] or nil
+    if not row then
+      r.frame:Hide()
+    else
+      r.frame:Show()
+      r.bar:SetMinMaxValues(0, 100)
+      r.bar:SetValue(row.fill)
+      local cr, cg, cb = ClassColour(row.class)
+      if row.isPet then
+        cr, cg, cb = D.PET_COLOUR[1], D.PET_COLOUR[2],
+          D.PET_COLOUR[3]
+      end
+      PaintIcon(r, row.class, row.isPet)
+      r.bar:SetStatusBarColor(cr * 0.85, cg * 0.85, cb * 0.85)
+      if row.own then
+        r.name:SetTextColor(1, 0.85, 0.25)
+        r.edge:Show()
+      else
+        r.name:SetTextColor(1, 1, 1)
+        r.edge:Hide()
+      end
+      r.name:SetText(string.format("%d. %s", idx, row.name))
+      if def.kind == "threat" then
+        r.value:SetText(string.format("%.0f%%", row.value))
+      elseif def.kind == "count" then
+        r.value:SetText(row.value .. "  "
+          .. D.FormatMeterPct(row.pct))
+      elseif def.kind == "perSecond" then
+        r.value:SetText(D.FormatMeterValue(row.value)
+          .. "/s  " .. D.FormatMeterPct(row.pct))
+      else
+        r.value:SetText(D.FormatMeterValue(row.value)
+          .. "  " .. D.FormatMeterPct(row.pct))
+      end
+    end
+  end
+  UpdateScrollbar(win)
+end
+
 local function Render(win)
   if not win.frame:IsShown() then return end
   RefreshState(win) -- read the saved table, never a stale capture
@@ -746,7 +800,9 @@ local function Render(win)
   -- the title already names both, so no header button row.
   -- Per-window pcall: one secret surprise blanks one window's
   -- render, not both.
-  if def.kind == "threat" then
+  if testDisplay then
+    pcall(RenderTest, win, def)
+  elseif def.kind == "threat" then
     pcall(RenderThreat, win)
   else
     pcall(RenderBlizzard, win, def)
@@ -763,6 +819,7 @@ end
 -- choices (Current/Overall) stay as picked. DAMAGE_METER_RESET
 -- is already registered; render now so bars clear on click.
 function D.ResetMeterData()
+  if testDisplay then return end -- sample judging, no wipe
   for _, win in ipairs(windows) do win.scroll = 0 end
   D.ClearDeathCache(deathCache)
   D.ResetMeter(C_DamageMeter)
@@ -795,8 +852,8 @@ function D.ApplyWindowVisibility()
   lastVisibilityCombat, lastVisibilityGroup = inCombat, inGroup
   for _, win in ipairs(windows) do
     local state = RefreshState(win)
-    if D.WindowVisible(state, inCombat, inGroup,
-        showAllOverride) then
+    if testDisplay or D.WindowVisible(state, inCombat,
+        inGroup, showAllOverride) then
       win.frame:Show()
     else
       win.frame:Hide()
@@ -820,6 +877,21 @@ function D.ShowAllWindows()
 end
 function D.ShowAllOverrideActive()
   return showAllOverride
+end
+-- One tick box in Settings (Thaxtin). On: every window
+-- shows sample rows, auto-hidden and closed included,
+-- saved shown/hide state untouched. Off: live data and
+-- normal visibility return at once.
+function D.SetTestDisplay(on)
+  if not windows[1] then D.InitMeter() end
+  testDisplay = on and true or false
+  D.ApplyWindowVisibility()
+  dirty = true
+  RenderAll()
+  if D.RefreshPanel then D.RefreshPanel() end
+end
+function D.TestDisplayActive()
+  return testDisplay
 end
 function D.SetMeterWindowShown(index, shown)
   if not windows[index] then D.InitMeter() end
@@ -1627,7 +1699,7 @@ function D.InitMeter()
       if dirty or (UnitAffectingCombat
         and UnitAffectingCombat("player")) then
         dirty = false
-        pcall(ScanDeaths)
+        if not testDisplay then pcall(ScanDeaths) end
         RenderAll()
       end
     end

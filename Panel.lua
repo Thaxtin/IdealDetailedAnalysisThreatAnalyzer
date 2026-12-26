@@ -10,6 +10,7 @@ local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
 local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue
+local testCheck
 local function ScopeLabel()
   if appearanceScope == "all" then
     return "Apply to: All Windows"
@@ -30,6 +31,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.15", "Test Display tick in Settings, under "
+    .. "Appearance: one tick fills every window with "
+    .. "sample rows -- names, class icons, values -- so "
+    .. "font, background and bars can be judged without "
+    .. "a fight. Auto-hidden windows show too. Untick it "
+    .. "or close the panel and live data returns; "
+    .. "nothing sample is ever saved." },
   { "0.4.14", "Auto-hidden windows can come back now: "
     .. "right click the minimap or Titan button and pick "
     .. "Show All Windows (or use the button in Settings). "
@@ -407,6 +415,10 @@ function D.RefreshPanel()
       windowLabels[i]:Hide()
     end
   end
+  if testCheck then
+    testCheck:SetChecked(D.TestDisplayActive
+      and D.TestDisplayActive() or false)
+  end
   if scopeBtn then scopeBtn:SetText(ScopeLabel()) end
   if fontBtn then
     fontBtn:SetText("Font: "
@@ -464,6 +476,13 @@ local function BuildPanel()
   if UISpecialFrames then
     UISpecialFrames[#UISpecialFrames + 1] = "IDATAPanel"
   end
+  -- Closing the panel ends Test Display (0.4.15): sample
+  -- rows never outlive the Settings visit that asked.
+  panel:SetScript("OnHide", function()
+    if D.TestDisplayActive and D.TestDisplayActive() then
+      D.SetTestDisplay(false)
+    end
+  end)
 
   -- SOP section 2 inner sheet.
   local sheet = panel:CreateTexture(nil, "BACKGROUND")
@@ -700,6 +719,23 @@ local function BuildPanel()
     end)
     return btn
   end
+  -- Test Display (0.4.15): ONE tick box (Thaxtin), beside
+  -- the Apply-to dropdown it serves. Sample rows in all
+  -- windows; untick or close panel for live data.
+  testCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  testCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    336, -360)
+  local testLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  testLabel:SetPoint("LEFT", testCheck, "RIGHT", 4, 0)
+  testLabel:SetText("Test Display")
+  testLabel:SetTextColor(0.92, 0.90, 0.84)
+  testCheck:SetScript("OnClick", function(self)
+    if D.SetTestDisplay then
+      D.SetTestDisplay(self:GetChecked() and true or false)
+    end
+  end)
   fontBtn = CycleBtn(-396, nil, D.FONTS, "font")
   bgBtn = CycleBtn(-428, nil, D.BACKGROUNDS, "background")
   barBtn = CycleBtn(-460, nil, D.BAR_TEXTURES, "barTexture")

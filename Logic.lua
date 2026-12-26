@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.14"
+D.VERSION = "0.4.15"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1310,6 +1310,48 @@ function D.WindowVisible(state, inCombat, inGroup,
   if state.hideOOC and not inCombat then return false end
   if state.hideSolo and not inGroup then return false end
   return true
+end
+
+-- Test Display sample rows (0.4.15, Thaxtin: "test
+-- display in settings panel for all windows", "one tick
+-- box"): pure fake data so appearance can be judged
+-- without combat. Clearly sample names, varied classes
+-- for icons/colours, own row marked, one pet row.
+-- Values shaped per mode kind; never saved, never mixed
+-- with real session data (Meter renders these instead).
+local TEST_SAMPLE = {
+  { name = "Sample Warrior", class = "WARRIOR", w = 100 },
+  { name = "Sample Mage", class = "MAGE", w = 86 },
+  { name = "You (Sample)", class = "WARLOCK", w = 74,
+    own = true },
+  { name = "Sample Hunter", class = "HUNTER", w = 63 },
+  { name = "Sample Priest", class = "PRIEST", w = 51 },
+  { name = "Sample Rogue", class = "ROGUE", w = 42 },
+  { name = "Sample Paladin", class = "PALADIN", w = 31 },
+  { name = "Sample Pet", class = nil, w = 18, isPet = true },
+}
+function D.TestDisplayRows(modeKey)
+  local def = D.ModeDef(modeKey) or D.ModeDef("damage")
+  local rows, totalW = {}, 0
+  for _, e in ipairs(TEST_SAMPLE) do totalW = totalW + e.w end
+  for i, e in ipairs(TEST_SAMPLE) do
+    local row = {
+      name = e.name, class = e.class, own = e.own or false,
+      isPet = e.isPet or false, fill = e.w,
+      pct = e.w / totalW * 100,
+    }
+    if def.kind == "threat" then
+      row.value = e.w -- threat percent, tank at 100
+    elseif def.kind == "count" then
+      row.value = math.max(1, math.floor(e.w / 9))
+    elseif def.kind == "perSecond" then
+      row.value = e.w * 1.7
+    else
+      row.value = e.w * 137
+    end
+    rows[i] = row
+  end
+  return rows
 end
 
 -- Appearance catalogues (0.4.0). Client font paths and bar
