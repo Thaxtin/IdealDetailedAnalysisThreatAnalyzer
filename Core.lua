@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.39 (warning sound choices in Menu).
+-- Build 0.4.40 (loud bells-and-whistles sound catalogue).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.39"
+D.VERSION = "0.4.40"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -56,15 +56,21 @@ end
 -- READY_CHECK 8960, LEVEL_UP 888, checkbox 856, menu 850;
 -- alarm clock 12889 peer catalogue). Key + fallback id so a
 -- missing SOUNDKIT entry still plays the same sound.
+-- 0.4.40 (Thaxtin 06:20 EST): Soft Click / Scroll Tick /
+-- Menu Open were useless -- too quiet to warn with. Gone,
+-- replaced by loud distinct bells and whistles from the
+-- curated IRS sound list (irs-sound-list.md): Auction Bell,
+-- Queue Horn, Boss Warning. Saved removed choices fall
+-- through NormalizeWarningSounds to the colour defaults.
 D.WARNING_SOUNDS = {
   { key = "lightPing", label = "Light Ping",
     kit = "READY_CHECK", id = 8960 },
-  { key = "softClick", label = "Soft Click",
-    kit = "IG_MAINMENU_OPTION_CHECKBOX_ON", id = 856 },
-  { key = "menuOpen", label = "Menu Open",
-    kit = "IG_MAINMENU_OPEN", id = 850 },
-  { key = "scrollTick", label = "Scroll Tick",
-    kit = "U_CHAT_SCROLL_BUTTON", id = 1115 },
+  { key = "auctionBell", label = "Auction Bell",
+    kit = "AUCTION_WINDOW_OPEN", id = 5274 },
+  { key = "queueHorn", label = "Queue Horn",
+    kit = "PVP_THROUGH_QUEUE", id = 8459 },
+  { key = "bossWarning", label = "Boss Warning",
+    kit = "RAID_BOSS_EMOTE_WARNING", id = 12197 },
   { key = "raidWarning", label = "Raid Warning",
     kit = "RAID_WARNING", id = 8959 },
   { key = "alarmClock", label = "Alarm Clock",
@@ -1369,6 +1375,37 @@ end
 -- to the anchor as before. Returns left, top, opensUp.
 -- A menu taller than both spaces opens toward the roomier
 -- side and clamps its top on screen.
+-- Menu columns (0.4.40, Thaxtin 06:21 EST: sound
+-- settings not visible in the window Menu -- the menu
+-- outgrew the screen, Plates entries below the bottom
+-- edge unreachable). Split entries down columns so the
+-- whole menu fits the screen height at any window
+-- position; MenuPlacement flip/clamp then keeps every
+-- entry on screen. Column width is the old menu width.
+D.MENU_COL_W = 224
+D.MENU_ROW_H = 18
+function D.MenuColumns(count, screenW, screenH)
+  count = type(count) == "number" and count > 0
+    and math.floor(count) or 1
+  -- Cap rows at 20 even on tall screens: a 35-entry
+  -- single column is a wall, and at UI scale the screen
+  -- height the client reports can still leave the tail
+  -- entries off the bottom from a low window.
+  local maxRows = math.min(count, 20)
+  if type(screenH) == "number" and screenH > 0 then
+    maxRows = math.min(maxRows, math.max(1,
+      math.floor((screenH - 16) / D.MENU_ROW_H)))
+  end
+  local cols = math.ceil(count / maxRows)
+  if type(screenW) == "number" and screenW > 0 then
+    cols = math.min(cols,
+      math.max(1, math.floor(screenW / D.MENU_COL_W)))
+  end
+  local rows = math.ceil(count / cols)
+  return cols, rows, cols * D.MENU_COL_W,
+    8 + rows * D.MENU_ROW_H
+end
+
 function D.MenuPlacement(anchorRight, anchorBottom,
     anchorTop, menuW, menuH, screenW, screenH, gap)
   gap = type(gap) == "number" and gap or 2

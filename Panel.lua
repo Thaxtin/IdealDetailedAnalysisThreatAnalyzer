@@ -33,6 +33,18 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.40", "Bells and whistles, literally: the "
+    .. "too-quiet Soft Click, Scroll Tick and Menu Open "
+    .. "warning sounds are gone, replaced by Auction "
+    .. "Bell, Queue Horn and Boss Warning -- loud and "
+    .. "distinct, so a warning actually warns. Light "
+    .. "Ping stays the yellow default, Raid Warning the "
+    .. "red, and Alarm Clock and Level Up stay too. If "
+    .. "you had picked one of the quiet ones, that colour "
+    .. "is back on its default. The window Menu also "
+    .. "splits into columns now so every entry fits on "
+    .. "screen wherever the window sits -- the Plates "
+    .. "and sound settings were falling off the bottom." },
   { "0.4.39", "Pick the warning sounds right in a "
     .. "window's Menu now: Yellow Sound and Red Sound "
     .. "sit under the Warning Sounds tick in Plates. "

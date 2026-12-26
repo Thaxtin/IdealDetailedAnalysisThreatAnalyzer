@@ -1629,7 +1629,20 @@ local function ToggleModeMenu(win)
       btn:Hide()
     end
   end
-  local menuW, menuH = 224, 8 + #model * 18
+  -- Columns fit (0.4.40): split down columns so the
+  -- whole menu fits the screen -- Plates/sound entries
+  -- were below the bottom edge, unreachable.
+  local cols, rows, menuW, menuH = D.MenuColumns(
+    #model, UIParent:GetWidth(), UIParent:GetHeight())
+  for i, btn in ipairs(menuBtns) do
+    if model[i] then
+      local col = math.floor((i - 1) / rows)
+      local row = (i - 1) % rows
+      btn:ClearAllPoints()
+      btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT",
+        4 + col * D.MENU_COL_W, -4 - row * D.MENU_ROW_H)
+    end
+  end
   modeMenu:SetSize(menuW, menuH)
   modeMenu:ClearAllPoints()
   -- Auto-flip (0.4.13): downward from the Menu button as
