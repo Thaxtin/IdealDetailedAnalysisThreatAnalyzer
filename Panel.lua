@@ -30,6 +30,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.10", "Menu ticks read clearly now: a gold "
+    .. "check in a box means on, an empty box means off "
+    .. "-- no more guessing at a little arrow. The plate "
+    .. "features (crossed swords, holder name, threat %) "
+    .. "and class icons are switched back on once, the "
+    .. "way they were always meant to start; untick any "
+    .. "of them and your choice sticks." },
   { "0.4.9", "Healer is a role now. Auto detects a "
     .. "healer from your group role, and the Role button "
     .. "and Menu cycle Auto, Tank, Healer, DPS. For a "

@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.9 (healer role).
+-- Build 0.4.10 (plate defaults on, John Proof).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -66,6 +66,16 @@ function D.DB()
   end
   for k, v in pairs(DEFAULTS) do
     if db[k] == nil then db[k] = v end
+  end
+  -- One-time John Proof reset (0.4.10): plate features and
+  -- class icons shipped default-on in 0.4.0, but a saved
+  -- false from the broken-menu era is indistinguishable
+  -- from an explicit off. Force them on once; the flag
+  -- preserves every later explicit off choice.
+  if not db.plateDefaults0410 then
+    db.plateEmblem, db.plateHolder, db.platePct = true, true, true
+    db.classIcons = true
+    db.plateDefaults0410 = true
   end
   -- Window migration: fresh/legacy starts with one window;
   -- existing saved windows (any count to twelve) normalized
