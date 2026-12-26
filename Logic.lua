@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.30"
+D.VERSION = "0.4.31"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1544,6 +1544,58 @@ function D.ResetAllWindowsToDefaultSize(db)
     end
   end
   return changed
+end
+
+-- Connected resize (0.4.31, Thaxtin 03:44 EST: "when
+-- connect height can be adjust for all connected
+-- windows", amended "or width"): dragging one window's
+-- resize grip applies BOTH the new width and height to
+-- the whole snap-connected chain. The chain is the
+-- anchor graph treated undirected -- a follower counts
+-- as connected to its parent and onward through every
+-- anchor either way -- so resizing any member resizes
+-- them all, and snapped followers reflow flush via
+-- their frame anchors in Meter.lua. Unconnected windows
+-- keep their own size. Locked blocks the grip entirely
+-- (Meter.lua), so nothing here runs while locked.
+-- Returns sorted member indices, source included.
+function D.ConnectedWindows(windows, index)
+  if type(windows) ~= "table"
+    or type(windows[index]) ~= "table" then
+    return {}
+  end
+  local seen, queue = { [index] = true }, { index }
+  local head = 1
+  while head <= #queue do
+    local cur = queue[head]
+    head = head + 1
+    for i, win in ipairs(windows) do
+      if not seen[i] and type(win) == "table" then
+        local mine = windows[cur].anchor
+        local theirs = win.anchor
+        if (type(mine) == "table" and mine.to == i)
+          or (type(theirs) == "table"
+            and theirs.to == cur) then
+          seen[i] = true
+          queue[#queue + 1] = i
+        end
+      end
+    end
+  end
+  table.sort(queue)
+  return queue
+end
+-- Apply one width/height to every connected window's
+-- saved state. Returns how many windows took the size.
+function D.ResizeConnectedWindows(windows, index, w, h)
+  if type(w) ~= "number" or type(h) ~= "number" then
+    return 0
+  end
+  local members = D.ConnectedWindows(windows, index)
+  for _, i in ipairs(members) do
+    windows[i].w, windows[i].h = w, h
+  end
+  return #members
 end
 
 -- Per-window visibility (0.4.0): manual shown wins first;

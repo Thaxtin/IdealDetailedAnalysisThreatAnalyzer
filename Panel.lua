@@ -32,6 +32,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.31", "Connected windows resize together: "
+    .. "drag one snapped window's resize grip and the "
+    .. "whole connected chain takes the same width and "
+    .. "height, reflowed flush. Windows standing alone "
+    .. "keep their own size, and Lock Windows still "
+    .. "blocks resizing entirely." },
   { "0.4.30", "Default Window Size joins the menus: "
     .. "pick it in a window's Menu to put that window "
     .. "back to the fresh-install size -- five rows "

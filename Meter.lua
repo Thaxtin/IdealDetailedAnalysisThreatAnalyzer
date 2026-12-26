@@ -1742,7 +1742,8 @@ BuildWindow = function(index)
   grip:SetScript("OnEnter", function(self)
     if GameTooltip then
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("Drag to resize")
+      GameTooltip:SetText(
+        "Drag to resize (connected windows follow)")
       GameTooltip:Show()
     end
   end)
@@ -1757,6 +1758,32 @@ BuildWindow = function(index)
   -- follow the cursor each frame, clamp to meter bounds and
   -- screen edges, write size through the fresh DB table live.
   local sizing = false
+  -- Connected resize (0.4.31): the grip's new width AND
+  -- height land on every window in the snap-connected
+  -- chain, live during the drag, so the whole connected
+  -- block grows/shrinks together and snapped followers
+  -- reflow flush via their frame anchors. Each member
+  -- clamps to its own bar height's bounds. Unconnected
+  -- windows untouched; locked never reaches here (grip
+  -- hidden and drag-start refused while locked).
+  local function ApplyConnectedSize(nw, nh)
+    local db = D.DB()
+    D.ResizeConnectedWindows(db.windows, win.index, nw, nh)
+    for _, i in ipairs(
+        D.ConnectedWindows(db.windows, win.index)) do
+      local member = windows[i]
+      if member then
+        local cw, ch = D.ClampMeterSize(nw, nh,
+          member.barHeight)
+        member.frame:SetSize(cw, ch)
+        local st = RefreshState(member)
+        st.w, st.h = cw, ch
+        Layout(member)
+      end
+    end
+    state.w, state.h = nw, nh
+    dirty = true
+  end
   local function FollowCursor()
     if not sizing then return end
     local left, top = frame:GetLeft(), frame:GetTop()
@@ -1767,12 +1794,7 @@ BuildWindow = function(index)
     local sw, sh = ScreenSize()
     local nw, nh = D.ResizeSize(left, top,
       cx / scale, cy / scale, sw, sh, win.barHeight)
-    frame:SetSize(nw, nh)
-    local fresh = RefreshState(win)
-    fresh.w, fresh.h = nw, nh
-    state.w, state.h = nw, nh
-    Layout(win)
-    dirty = true
+    ApplyConnectedSize(nw, nh)
   end
   grip:SetScript("OnDragStart", function()
     if D.DB().locked then return end
@@ -1789,19 +1811,16 @@ BuildWindow = function(index)
     grip:SetScript("OnUpdate", nil)
     local sw, sh = D.ClampMeterSize(
       frame:GetWidth(), frame:GetHeight(), win.barHeight)
-    frame:SetSize(sw, sh)
-    local fresh = RefreshState(win)
-    fresh.w, fresh.h = sw, sh
-    state.w, state.h = sw, sh
+    ApplyConnectedSize(sw, sh)
     local x, y = frame:GetLeft(), frame:GetTop()
     if x and y then SavePoint(win, x, y) end
     -- Re-apply snap anchor / absolute point after sizing (a
     -- snapped follower re-seats against its parent; a resized
-    -- parent carries its follower with it).
+    -- parent carries its follower with it). Whole chain
+    -- reflows flush at the new shared width/height.
     PositionWindows()
-    Layout(win)
     dirty = true
-    Render(win)
+    RenderAll()
   end)
   win.grip = grip
 
