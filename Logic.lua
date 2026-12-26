@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.42"
+D.VERSION = "0.4.43"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -425,8 +425,9 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- "categorize menu with windows, plates, modes with a
 -- collapse"): the window Menu is three collapsible
 -- sections -- Modes (modes + session), Window (window
--- actions/ticks), Plates (plate ticks, sounds, role) --
--- under the Settings entry. Open/closed is SAVED
+-- actions/ticks), Plates (plate ticks, sounds) --
+-- under Settings and Role (0.4.43: Role on very top,
+-- above Modes, Thaxtin 06:24 EST). Open/closed is SAVED
 -- (db.menuSections), so the menu reopens the way it was
 -- left; fresh defaults Modes open, Window/Plates closed,
 -- one click on a header expands either. A nil sections
@@ -482,6 +483,12 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   -- Settings tab -- appearance and warning-sound choices
   -- live there, and nothing in the Menu said so.
   local out = { { kind = "settings", label = "Settings",
+      selected = false, enabled = true },
+    -- Role on the very top, above Modes (0.4.43,
+    -- Thaxtin 06:24 EST): it steers the swords and the
+    -- Titan text, so it is not buried in Plates.
+    { kind = "role",
+      label = "Role: " .. (opts.roleOverride or "auto"),
       selected = false, enabled = true } }
   local function section(key)
     local open = D.MenuSectionOpen(opts.menuSections, key)
@@ -571,9 +578,6 @@ function D.MenuModel(state, enumTable, windowCount, opts)
       selected = false, enabled = true })
     add({ kind = "warningSoundRed",
       label = "Red Sound: " .. redDef.label,
-      selected = false, enabled = true })
-    add({ kind = "role",
-      label = "Role: " .. (opts.roleOverride or "auto"),
       selected = false, enabled = true })
   end
   return out

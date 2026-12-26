@@ -33,6 +33,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.43", "Role sits at the very top of the "
+    .. "window Menu now, under Settings and above "
+    .. "Modes -- it steers the crossed swords, so it "
+    .. "is no longer buried down in Plates." },
   { "0.4.42", "The window Menu is categorized now: "
     .. "Modes, Window and Plates, each a heading you "
     .. "can click to collapse or expand. Modes starts "
