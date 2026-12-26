@@ -32,6 +32,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.35", "The crossed swords now sit clear "
+    .. "above the debuff dots over enemy nameplates "
+    .. "instead of inside them, so the yellow and red "
+    .. "warning and your dots both read at a glance in "
+    .. "a busy pull. Same size, same colours, same "
+    .. "meaning." },
   { "0.4.34", "The crossed swords over enemy "
     .. "nameplates are bigger -- half again their old "
     .. "size, still top centre of the plate, so the "

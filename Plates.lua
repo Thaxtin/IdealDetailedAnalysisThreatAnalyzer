@@ -114,10 +114,14 @@ local function AnchorKit(kit, plate)
   kit.who:SetPoint("TOPLEFT", anchor, "RIGHT",
     D.PlateLabelOffset(), -9)
   -- Crossed swords top centre of the plate (Thaxtin
-  -- 0.4.0), above the name line so stacked plates still
-  -- show it; live offset check owed vs IMAGE chevron.
+  -- 0.4.0), raised clear above the debuff-dot row
+  -- (0.4.35, Thaxtin 04:18 EST dungeon: dots sat on
+  -- top, swords inside them). Beacon peer shape: icon
+  -- BOTTOM to plate TOP plus a debuff-row gap. Bottom
+  -- at bar TOP +44 clears name line + dot row; 36px
+  -- emblem spans +44..+80, layered icons follow.
   kit.icon:ClearAllPoints()
-  kit.icon:SetPoint("BOTTOM", anchor, "TOP", 0, 16)
+  kit.icon:SetPoint("BOTTOM", anchor, "TOP", 0, 44)
 end
 
 local function HideKit(kit)
