@@ -1,0 +1,1203 @@
+-- Ideal Detailed Analysis & Threat Analyzer (IDATA) meter leg:
+-- two windows, transparent and resizable (0.1.3, Thaxtin), every
+-- mode Blizzard offers plus Threat (0.1.2), Current / Overall
+-- sessions per window. Blizzard modes from C_DamageMeter (server
+-- numbers, blind sinks in combat, API order kept, enum
+-- feature-detected); threat from UnitDetailedThreatSituation over
+-- group+pet x target with status-word fallback when values go
+-- secret. No libraries, no breakdowns, no third window.
+
+local D = IDATA
+local windows = {} -- [1], [2] window objects
+local modeMenu, menuBtns, menuOwner
+local dirty = true
+-- Death identity cache (0.2.8): session-only, cleared on
+-- Reset; see Logic.lua CountRows.
+local deathCache = D.NewDeathCache()
+
+-- Persistence belt (0.1.4): handlers capture a window's state
+-- table at build time. Core.DB() now migrates once and
+-- Logic.MigrateWindows preserves table identity, so captures
+-- stay live — but every write below ALSO goes through the
+-- fresh D.DB().windows[index] and re-points win.state at it,
+-- so no orphan write path can survive a future migration
+-- change. Panel.lua writes only through fresh D.DB() fields
+-- and SetMeterWindowShown (audited, no captured state there).
+local function FreshState(index)
+  return D.DB().windows[index]
+end
+local function RefreshState(win)
+  win.state = FreshState(win.index)
+  return win.state
+end
+
+local function ClassColour(token)
+  if D.Readable(token) and RAID_CLASS_COLORS
+    and RAID_CLASS_COLORS[token] then
+    local c = RAID_CLASS_COLORS[token]
+    return c.r, c.g, c.b
+  end
+  return 0.85, 0.85, 0.85
+end
+
+local function MakeRow(parent, index)
+  local row = CreateFrame("Frame", nil, parent)
+  -- Peer bar geometry (0.2.0): 16 high on a 17 pitch, inset 3,
+  -- first bar directly under the 18px header.
+  row:SetHeight(D.METER_ROW_H)
+  row:SetPoint("TOPLEFT", parent, "TOPLEFT", D.METER_ROW_INSET,
+    -D.METER_HEADER_H - (index - 1) * D.METER_ROW_PITCH)
+  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -D.METER_ROW_INSET,
+    -D.METER_HEADER_H - (index - 1) * D.METER_ROW_PITCH)
+  row:EnableMouse(false) -- bars never eat the header drag
+  local bar = CreateFrame("StatusBar", nil, row)
+  bar:EnableMouse(false)
+  bar:SetAllPoints(row)
+  bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  bar:SetMinMaxValues(0, 100)
+  bar:SetValue(0)
+  local bg = bar:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints(bar)
+  -- Track keeps enough backing to read bars over a transparent
+  -- window; the bar fill itself stays opaque.
+  bg:SetColorTexture(0.15, 0.15, 0.15, 0.6)
+  -- Peer row text (0.2.0): small font like ForeverMeter's bars,
+  -- white with OUTLINE + hard shadow so it reads over any class
+  -- colour and over a transparent window on bright ground.
+  -- Peer row structure (0.1.6): rank+name left, value right
+  -- column, name RIGHT anchored to value LEFT - gap so the
+  -- name truncates and never overlaps the value (ForeverMeter
+  -- MakeBar shape; EllesmereUI pos/label/amount columns).
+  -- OUTLINE row text, shadow kept (both peers).
+  local value = bar:CreateFontString(nil, "OVERLAY",
+    "GameFontNormalSmall")
+  value:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
+  value:SetJustifyH("RIGHT")
+  value:SetTextColor(1, 1, 1)
+  value:SetShadowOffset(1, -1)
+  value:SetShadowColor(0, 0, 0, 1)
+  local name = bar:CreateFontString(nil, "OVERLAY",
+    "GameFontNormalSmall")
+  name:SetPoint("LEFT", bar, "LEFT", 5, 0)
+  name:SetPoint("RIGHT", value, "LEFT", -D.METER_NAME_VALUE_GAP, 0)
+  name:SetJustifyH("LEFT")
+  name:SetShadowOffset(1, -1)
+  name:SetShadowColor(0, 0, 0, 1)
+  for _, fs in ipairs({ name, value }) do
+    local font, size = fs:GetFont()
+    if font and size then
+      pcall(fs.SetFont, fs, font, size, "OUTLINE")
+    end
+  end
+  -- Own-row marker: thin gold edge down the left of the row
+  -- (plus gold name text). Never a full gold fill under text
+  -- (0.1.5: gold bar + gold text was unreadable).
+  local edge = bar:CreateTexture(nil, "OVERLAY")
+  edge:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+  edge:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+  edge:SetWidth(3)
+  edge:SetColorTexture(1, 0.85, 0.25, 1)
+  edge:Hide()
+  row:Hide()
+  return { frame = row, bar = bar, name = name, value = value,
+    edge = edge }
+end
+
+-- Row pool grows with window height, never shrinks away: rows
+-- past the fitted count just hide (no overflow, no clipping).
+local function EnsureRows(win, count)
+  while #win.rows < count do
+    win.rows[#win.rows + 1] = MakeRow(win.frame, #win.rows + 1)
+  end
+  win.visibleRows = count
+  for i, r in ipairs(win.rows) do
+    if i > count then r.frame:Hide() end
+  end
+end
+
+-- Transparent by default (0.1.3); chrome always visible
+-- (0.1.9, ForeverMeter SkinFrame shape): the opacity slider
+-- governs the body fill only -- border alpha stays 1 and the
+-- title strip 0.9, so a 0-opacity window is still outlined,
+-- titled and grabbable (Thaxtin live: "completely invisible").
+local function ApplyOpacity(win)
+  local body, border, title = D.ChromeAlphas(D.DB().meterOpacity)
+  win.frame:SetBackdropColor(0, 0, 0, body)
+  -- Peer colours (0.2.0): black border, dark header strip; the
+  -- gold lives in the title text, not a gold frame.
+  win.frame:SetBackdropBorderColor(0, 0, 0, border)
+  win.headerBg:SetColorTexture(0.1, 0.1, 0.1, title)
+end
+function D.ApplyMeterOpacity()
+  for _, win in ipairs(windows) do ApplyOpacity(win) end
+end
+
+-- Scrollbar (0.2.3): thin right-edge track + thumb, shown
+-- only when rows overflow (Thaxtin: hidden unless needed).
+-- Mouse-disabled indicator: wheel scrolls, thumb never eats
+-- header drag or the resize grip. Rows inset past it while
+-- shown so the value column never hides underneath.
+local function UpdateScrollbar(win)
+  if not win.scrollTrack then return end
+  win.scroll = D.ClampScroll(win.scroll, win.totalRows,
+    win.visibleRows)
+  local trackH = win.scrollTrack:GetHeight() or 0
+  local model = D.ScrollbarModel(win.totalRows, win.visibleRows,
+    win.scroll, trackH)
+  local extra = model.shown and (D.METER_SCROLLBAR_W + 2) or 0
+  if win.rowExtra ~= extra then
+    win.rowExtra = extra
+    for i, r in ipairs(win.rows) do
+      r.frame:SetPoint("TOPRIGHT", win.frame, "TOPRIGHT",
+        -D.METER_ROW_INSET - extra,
+        -D.METER_HEADER_H - (i - 1) * D.METER_ROW_PITCH)
+    end
+  end
+  if model.shown then
+    win.scrollTrack:Show()
+    win.scrollThumb:SetHeight(model.thumbH)
+    win.scrollThumb:ClearAllPoints()
+    win.scrollThumb:SetPoint("TOP", win.scrollTrack, "TOP",
+      0, -model.thumbY)
+    win.scrollThumb:Show()
+  else
+    win.scrollTrack:Hide()
+    win.scrollThumb:Hide()
+  end
+end
+
+-- Fit controls + rows to the window's current size.
+local function Layout(win)
+  local w, h = win.frame:GetWidth(), win.frame:GetHeight()
+  if not w or not h or w <= 0 or h <= 0 then return end
+  w, h = D.ClampMeterSize(w, h)
+  EnsureRows(win, D.RowsForHeight(h))
+  UpdateScrollbar(win)
+end
+
+-- Blind number into a FontString, peer shape (0.1.6 addendum):
+-- value may be secret; it is never read here, only handed to
+-- engine format sinks. Per-second: "%.1f/s" always (ForeverMeter
+-- secret branch -- no magnitude test possible on a secret, and
+-- 0.8/s must not read 1). Total: AbbreviateNumbers on the
+-- integer total only (under 1000 it returns raw decimals --
+-- never on a float/per-second), "%.0f" fallback (%d throws on
+-- a secret, %.0f accepts). Count: "%.0f".
+local function BlindNumber(fs, value, kind)
+  if value == nil then fs:SetText(""); return end
+  if kind == "perSecond" then
+    if not pcall(fs.SetFormattedText, fs, "%.1f/s", value) then
+      fs:SetText("")
+    end
+    return
+  end
+  if kind == "total" and AbbreviateNumbers then
+    local ok, abbrev = pcall(AbbreviateNumbers, value)
+    if ok and abbrev ~= nil then
+      if pcall(fs.SetFormattedText, fs, "%s", abbrev) then
+        return
+      end
+    end
+  end
+  if not pcall(fs.SetFormattedText, fs, "%.0f", value) then
+    fs:SetText("")
+  end
+end
+
+local function HideRows(win)
+  win.totalRows, win.scroll = 0, 0
+  for _, r in ipairs(win.rows) do r.frame:Hide() end
+  UpdateScrollbar(win)
+end
+
+-- Count-mode entries from session sources: identity key
+-- only from readable GUID/name, recap readable-only.
+-- Secret fields never enter Lua logic.
+local function CountEntries(sources)
+  local entries = {}
+  for i, src in ipairs(sources) do
+    entries[i] = {
+      key = (D.Readable(src.sourceGUID) and src.sourceGUID)
+        or (D.Readable(src.name) and src.name) or nil,
+      name = D.Readable(src.name) and src.name or nil,
+      class = D.Readable(src.classFilename)
+        and src.classFilename or nil,
+      isLocalPlayer = D.Readable(src.isLocalPlayer)
+        and src.isLocalPlayer or nil,
+      total = D.Readable(src.totalAmount)
+        and src.totalAmount or nil,
+      recapKnown = D.Readable(src.deathRecapID),
+      recap = D.Readable(src.deathRecapID)
+        and src.deathRecapID or nil,
+      src = src,
+    }
+  end
+  return entries
+end
+
+-- Feign Death filtering (0.2.9): scan both Deaths
+-- sessions on the render tick so first-seen timing holds
+-- even when no Deaths window is showing, and seed
+-- historical recaps at load (seen before any mark, never
+-- tagged after the fact). Mark cleanup first, peer shape:
+-- readable 0 HP or stood-up ends a mark before observing,
+-- so a real death after feigning counts.
+local function ScanDeaths()
+  local now = GetTime and GetTime() or 0
+  for _, m in ipairs(deathCache.feignMarks or {}) do
+    if m.ends > now and m.unit then
+      local hp = UnitHealth and UnitHealth(m.unit)
+      if D.Readable(hp) and hp <= 0 then
+        D.EndFeignMarks(deathCache, now,
+          function(x) return x == m end)
+      elseif UnitIsFeignDeath then
+        local ok, feigning = pcall(UnitIsFeignDeath, m.unit)
+        if ok and D.Readable(feigning) and not feigning
+          and now > m.start + 1 then
+          D.EndFeignMarks(deathCache, now,
+            function(x) return x == m end)
+        end
+      end
+    end
+  end
+  local enumTable = Enum and Enum.DamageMeterType or nil
+  local meterType = enumTable and enumTable.Deaths or nil
+  local sessionTypes = Enum and Enum.DamageMeterSessionType
+  if not (C_DamageMeter
+    and C_DamageMeter.GetCombatSessionFromType)
+    or meterType == nil or not sessionTypes then return end
+  for _, sessionType in ipairs({ sessionTypes.Overall,
+    sessionTypes.Current }) do
+    if sessionType ~= nil then
+      local ok, session = pcall(
+        C_DamageMeter.GetCombatSessionFromType,
+        sessionType, meterType)
+      if ok and session and session.combatSources then
+        D.ObserveDeaths(deathCache,
+          CountEntries(session.combatSources), now)
+      end
+    end
+  end
+end
+
+-- One render path for every Blizzard mode, either window:
+-- identical blind-sink discipline whatever the mode. Secret
+-- names/amounts go untouched into FontString/StatusBar sinks;
+-- nothing secret is read, compared or sorted in Lua; API row
+-- order kept; percent column only when amounts are readable;
+-- own row anchored by isLocalPlayer (NeverSecret).
+local function RenderBlizzard(win, def)
+  local state = win.state
+  local sessionLabel = state.session == "overall"
+    and "Overall" or "Current"
+  win.titleText:SetText("IDATA " .. win.index .. " \226\128\148 "
+    .. def.label .. " (" .. sessionLabel .. ")")
+  local enumTable = Enum and Enum.DamageMeterType or nil
+  local meterType = enumTable and enumTable[def.enum] or nil
+  local sessionType = Enum and Enum.DamageMeterSessionType
+    and (state.session == "overall"
+      and Enum.DamageMeterSessionType.Overall
+      or Enum.DamageMeterSessionType.Current)
+  if not (C_DamageMeter
+    and C_DamageMeter.GetCombatSessionFromType)
+    or sessionType == nil or meterType == nil then
+    win.titleText:SetText("IDATA " .. win.index .. " \226\128\148 "
+      .. def.label .. " unavailable")
+    HideRows(win)
+    return
+  end
+  local ok, session = pcall(
+    C_DamageMeter.GetCombatSessionFromType, sessionType, meterType)
+  if not ok or not session or not session.combatSources then
+    HideRows(win)
+    return
+  end
+  local sources = session.combatSources
+  local maxAmount = session.maxAmount
+  local totalReadable = D.Readable(session.totalAmount)
+    and session.totalAmount or nil
+  -- Percent column only when amounts are readable (out of combat).
+  local readableRows = nil
+  if totalReadable and def.kind ~= "count" then
+    local plain = {}
+    for i, src in ipairs(sources) do
+      plain[i] = {
+        total = D.Readable(src.totalAmount)
+          and src.totalAmount or nil,
+      }
+    end
+    readableRows = D.BuildMeterRows(plain, totalReadable)
+  end
+  -- Count modes (0.2.4/0.2.5): aggregate per player in Logic.
+  -- Identity key only from readable GUID/name -- a secret
+  -- identity stays an unkeyed blind row, never read/grouped.
+  -- Deaths recap ID passed readable-only for the peer
+  -- displayable-death filter (positive recap or no row).
+  local countRows, countMax = nil, nil
+  if def.kind == "count" then
+    local entries = CountEntries(sources)
+    -- Deaths aggregates in combat too (0.2.8) via the
+    -- recap identity cache, feign recaps excluded
+    -- (0.2.9); Interrupts/Dispels keep the 0.2.6 stable
+    -- rule (no stable id to cache against).
+    local inCombat = UnitAffectingCombat
+      and D.Readable(UnitAffectingCombat("player"))
+      and UnitAffectingCombat("player") or false
+    countRows, countMax = D.CountRows(entries, def.key,
+      inCombat, deathCache, GetTime and GetTime() or 0)
+  end
+  win.totalRows = countRows and #countRows or #sources
+  win.scroll = D.ClampScroll(win.scroll, win.totalRows,
+    win.visibleRows)
+  for i, r in ipairs(win.rows) do
+    local idx = i + win.scroll
+    -- 0.2.7: count modes never fall back to raw sources
+    -- past the aggregated rows (duplicate zero rows live).
+    local agg, src = D.MeterRowAt(countRows, sources, i,
+      win.scroll, win.visibleRows)
+    if not src then
+      r.frame:Hide()
+    else
+      r.frame:Show()
+      -- Blind bar: secret max/value straight into the StatusBar.
+      -- Aggregated count row: bar scales to the top count.
+      if agg and agg.key ~= nil then
+        r.bar:SetMinMaxValues(0, math.max(countMax or 1, 1))
+        r.bar:SetValue(agg.count)
+      elseif agg and def.key == "deaths" then
+        -- Unkeyed death row: totalAmount is not a count, so
+        -- no bar fill from it (peer max is fixed 1, value is
+        -- death time/blank -- never a printed 0).
+        r.bar:SetMinMaxValues(0, 1)
+        r.bar:SetValue(0)
+      elseif maxAmount ~= nil and src.totalAmount ~= nil then
+        pcall(r.bar.SetMinMaxValues, r.bar, 0, maxAmount)
+        pcall(r.bar.SetValue, r.bar, src.totalAmount)
+      else
+        r.bar:SetMinMaxValues(0, 100)
+        r.bar:SetValue(0)
+      end
+      local cr, cg, cb = ClassColour(
+        agg and agg.class or src.classFilename)
+      if def.key == "enemyDamageTaken"
+        and not D.Readable(src.classFilename) then
+        cr, cg, cb = 0.75, 0.30, 0.25 -- enemies wear red-grey
+      end
+      -- Class-coloured bar for everyone, own row included
+      -- (slightly deepened so white text keeps contrast);
+      -- own row is marked by gold name + gold edge, anchored
+      -- by isLocalPlayer (NeverSecret).
+      r.bar:SetStatusBarColor(cr * 0.85, cg * 0.85, cb * 0.85)
+      local own = (agg and agg.isLocalPlayer)
+        or (D.Readable(src.isLocalPlayer)
+          and src.isLocalPlayer)
+      if own then
+        r.name:SetTextColor(1, 0.85, 0.25)
+        r.edge:Show()
+      else
+        r.name:SetTextColor(1, 1, 1)
+        r.edge:Hide()
+      end
+      if agg and agg.name ~= nil then
+        r.name:SetText(idx .. ". " .. agg.name)
+      elseif src.name ~= nil then
+        -- Rank + name, blind: secret name through format sink.
+        if not pcall(r.name.SetFormattedText, r.name, "%d. %s",
+          idx, src.name) then
+          r.name:SetText("")
+        end
+      else
+        r.name:SetText("")
+      end
+      -- Value column (0.1.5): DPS/HPS show amountPerSecond,
+      -- never totalAmount wearing a "/s" suffix. Bar fill
+      -- stays totalAmount against session maxAmount (peer
+      -- shape: per-second is a column on the damage session,
+      -- bars scale by total -- a per-second value against a
+      -- total max would render as a sliver). Percent is the
+      -- total's share, whole number.
+      local field, suffix = D.MeterValueField(def.kind,
+        src.amountPerSecond ~= nil)
+      -- Percent: count rows carry their own; readableRows
+      -- is indexed by raw source and must never leak into
+      -- count modes (0.2.7 audit).
+      local pct = nil
+      if agg then
+        pct = agg.pct
+      elseif not countRows and readableRows
+        and readableRows[idx] then
+        pct = readableRows[idx].pct
+      end
+      -- Per-second readable fallback (0.1.7, FM PerSecond):
+      -- API amountPerSecond 0/nil out of combat -> total over
+      -- session duration. Only readable numbers enter the math;
+      -- a secret amountPerSecond stays on the blind sink below.
+      local perSecondReadable = nil
+      if def.kind == "perSecond"
+        and (src.amountPerSecond == nil
+          or D.Readable(src.amountPerSecond)) then
+        perSecondReadable = D.PerSecondValue(
+          D.Readable(src.totalAmount) and src.totalAmount or nil,
+          D.Readable(src.amountPerSecond)
+            and src.amountPerSecond or nil,
+          D.Readable(session.durationSeconds)
+            and session.durationSeconds or nil)
+      end
+      if agg and agg.key == nil and def.key == "deaths" then
+        r.value:SetText("")
+      elseif agg and agg.key ~= nil then
+        local text = tostring(agg.count)
+        if pct then
+          text = text .. "  " .. D.FormatMeterPct(pct)
+        end
+        r.value:SetText(text)
+      elseif perSecondReadable ~= nil then
+        local text = D.FormatMeterValue(perSecondReadable) .. "/s"
+        if pct then
+          text = text .. "  " .. D.FormatMeterPct(pct)
+        end
+        r.value:SetText(text)
+      elseif D.Readable(src[field]) then
+        -- Readable: peer tier formatter (74.2272 -> 74,
+        -- 1634 -> 1.6k). Never AbbreviateNumbers bare on a
+        -- float -- under 1000 it prints raw decimals (0.1.6).
+        -- Percent whole, right column, readable only.
+        local text = D.FormatMeterValue(src[field]) .. suffix
+        if pct then
+          text = text .. "  " .. D.FormatMeterPct(pct)
+        end
+        r.value:SetText(text)
+      else
+        -- Blind path (in combat / secret): field straight
+        -- into the FontString sink, never read. Kind picks
+        -- the peer sink; fallback total wears no /s.
+        local blindKind = suffix == "/s" and "perSecond"
+          or def.kind
+        BlindNumber(r.value, src[field], blindKind)
+      end
+    end
+  end
+  UpdateScrollbar(win)
+end
+
+local function EnemyToken()
+  if not (UnitExists and UnitExists("target")) then return nil end
+  local canAttack = UnitCanAttack
+    and UnitCanAttack("player", "target")
+  if D.Readable(canAttack) and canAttack then return "target" end
+  -- Friendly target: follow to its target, behind secret handling
+  -- (live test M3 settles readability; rows degrade, never error).
+  if UnitExists("targettarget") then
+    local ttAttack = UnitCanAttack
+      and UnitCanAttack("player", "targettarget")
+    if D.Readable(ttAttack) and ttAttack then
+      return "targettarget"
+    end
+  end
+  return nil
+end
+
+local function RenderThreat(win)
+  local enemy = EnemyToken()
+  if not enemy then
+    win.titleText:SetText("IDATA " .. win.index
+      .. " \226\128\148 Threat (no target)")
+    HideRows(win)
+    return
+  end
+  local entries = {}
+  for _, token in ipairs(D.Roster()) do
+    local isTanking, status, _, rawPct =
+      UnitDetailedThreatSituation(token, enemy)
+    local secret = D.IsSecret(isTanking) or D.IsSecret(status)
+      or D.IsSecret(rawPct)
+    local name = UnitName(token)
+    local _, classToken = UnitClass(token)
+    if secret then
+      -- ForeverMeter fallback: discard numbers, status word only.
+      local st = UnitThreatSituation(token, enemy)
+      entries[#entries + 1] = {
+        name = D.Readable(name) and name or token,
+        class = D.Readable(classToken) and classToken or nil,
+        isPlayer = token == "player",
+        secret = true,
+        status = D.Readable(st) and st or nil,
+      }
+    else
+      entries[#entries + 1] = {
+        name = D.Readable(name) and name or token,
+        class = D.Readable(classToken) and classToken or nil,
+        isPlayer = token == "player",
+        isTanking = isTanking and true or false,
+        status = status, rawPct = rawPct, secret = false,
+      }
+    end
+  end
+  local built = D.BuildThreatRows(entries)
+  if #built == 0 then
+    win.titleText:SetText("IDATA " .. win.index
+      .. " \226\128\148 Threat unavailable")
+  else
+    -- ForeverMeter title shape: target name in the title. Readable
+    -- name truncated in Logic; secret name blind-sunk untouched
+    -- (title width truncates visually, word wrap off below).
+    local enemyName = UnitName(enemy)
+    if D.Readable(enemyName) then
+      win.titleText:SetText(D.ThreatTitle(win.index, enemyName))
+    elseif enemyName ~= nil then
+      local ok = pcall(win.titleText.SetFormattedText,
+        win.titleText, "IDATA %d \226\128\148 Threat - %s",
+        win.index, enemyName)
+      if not ok then
+        win.titleText:SetText("IDATA " .. win.index
+          .. " \226\128\148 Threat")
+      end
+    else
+      win.titleText:SetText("IDATA " .. win.index
+        .. " \226\128\148 Threat")
+    end
+  end
+  win.totalRows = #built
+  win.scroll = D.ClampScroll(win.scroll, win.totalRows,
+    win.visibleRows)
+  for i, r in ipairs(win.rows) do
+    local idx = i + win.scroll
+    local row = i <= win.visibleRows and built[idx] or nil
+    if not row then
+      r.frame:Hide()
+    else
+      r.frame:Show()
+      r.bar:SetMinMaxValues(0, 100)
+      r.bar:SetValue(row.fill)
+      local cr, cg, cb = ClassColour(row.class)
+      r.bar:SetStatusBarColor(cr * 0.85, cg * 0.85, cb * 0.85)
+      if row.isPlayer then r.edge:Show() else r.edge:Hide() end
+      r.name:SetText(string.format("%d. %s", idx, row.name or ""))
+      if row.warn then
+        r.name:SetTextColor(1, 0.85, 0)
+      elseif row.isPlayer then
+        r.name:SetTextColor(1, 0.85, 0.25)
+      else
+        r.name:SetTextColor(1, 1, 1)
+      end
+      if row.pct then
+        r.value:SetText(string.format("%.0f%%", row.pct))
+      else
+        r.value:SetText(row.word or "")
+      end
+    end
+  end
+  UpdateScrollbar(win)
+end
+
+local function Render(win)
+  if not win.frame:IsShown() then return end
+  RefreshState(win) -- read the saved table, never a stale capture
+  local def = D.ModeDef(win.state.mode) or D.ModeDef("damage")
+  -- Mode/session live in the header Menu (0.2.0 peer shape);
+  -- the title already names both, so no header button row.
+  -- Per-window pcall: one secret surprise blanks one window's
+  -- render, not both.
+  if def.kind == "threat" then
+    pcall(RenderThreat, win)
+  else
+    pcall(RenderBlizzard, win, def)
+  end
+end
+local function RenderAll()
+  for _, win in ipairs(windows) do Render(win) end
+end
+
+-- Reset button (0.2.2, ForeverMeter ResetData shape): global
+-- Blizzard session reset, no confirm, no combat restriction.
+-- Threat windows carry it too (peer shape): threat has no
+-- session to clear, its rows re-read live next tick. Session
+-- choices (Current/Overall) stay as picked. DAMAGE_METER_RESET
+-- is already registered; render now so bars clear on click.
+function D.ResetMeterData()
+  for _, win in ipairs(windows) do win.scroll = 0 end
+  D.ClearDeathCache(deathCache)
+  D.ResetMeter(C_DamageMeter)
+  dirty = true
+  RenderAll()
+end
+D.RefreshMeter = function() dirty = true end
+
+-- Show/hide one window (Settings ticks, close X). Persisted, so
+-- a closed window stays closed across relog until ticked back.
+function D.SetMeterWindowShown(index, shown)
+  if not windows[index] then D.InitMeter() end
+  local win = windows[index]
+  if not win then return end
+  local state = RefreshState(win)
+  state.shown = shown and true or false
+  if state.shown then
+    win.frame:Show()
+  else
+    win.frame:Hide()
+    if modeMenu and menuOwner == win then modeMenu:Hide() end
+  end
+  dirty = true
+  if D.RefreshPanel then D.RefreshPanel() end
+end
+function D.MeterWindowShown(index)
+  local state = D.DB().windows[index]
+  return state and state.shown ~= false
+end
+function D.MeterWindowMode(index)
+  local state = D.DB().windows[index]
+  return state and state.mode or "damage"
+end
+
+-- /idata meter + minimap: toggle both together.
+function D.ToggleMeter()
+  if not windows[1] then D.InitMeter() end
+  local shown = D.NextBothShown(D.DB().windows)
+  for i = 1, 2 do D.SetMeterWindowShown(i, shown) end
+  dirty = true
+end
+
+-- Solid dark own mode menu (family menu shape: black background,
+-- cream entries, gold header, selected entry gold with a tick).
+-- One shared menu; menuOwner is the window it edits. Entries
+-- rebuilt on open from AvailableModes, so a mode whose enum is
+-- missing on this client simply is not offered.
+local function BuildModeMenu()
+  modeMenu = CreateFrame("Frame", "IDATAModeMenu", UIParent,
+    "BackdropTemplate")
+  modeMenu:SetFrameStrata("DIALOG")
+  modeMenu:SetBackdrop({
+    bgFile = "Interface\\Buttons\\WHITE8X8",
+    edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+  })
+  modeMenu:SetBackdropColor(0, 0, 0, 0.95)
+  modeMenu:SetBackdropBorderColor(0.85, 0.65, 0.25, 1)
+  modeMenu:EnableMouse(true)
+  menuBtns = {}
+  -- Pool: Mode header + every mode + Session header + 2 sessions.
+  for i = 1, #D.MODES + 4 do
+    local btn = CreateFrame("Button", nil, modeMenu)
+    btn:SetSize(196, 18)
+    btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
+      -4 - (i - 1) * 18)
+    local fs = btn:CreateFontString(nil, "OVERLAY",
+      "GameFontNormal")
+    fs:SetPoint("LEFT", btn, "LEFT", 6, 0)
+    fs:SetJustifyH("LEFT")
+    btn.label = fs
+    local hi = btn:CreateTexture()
+    hi:SetAllPoints(btn)
+    hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+    btn:SetHighlightTexture(hi)
+    menuBtns[i] = btn
+  end
+  modeMenu:Hide()
+end
+
+local function ToggleModeMenu(win)
+  if not modeMenu then BuildModeMenu() end
+  if modeMenu:IsShown() and menuOwner == win then
+    modeMenu:Hide()
+    return
+  end
+  menuOwner = win
+  RefreshState(win)
+  -- Menu model from Logic (0.2.0): Mode entries then Session
+  -- entries, current choices checked with ">", session greyed
+  -- in Threat (which ignores it). One click each, John Proof.
+  local model = D.MenuModel(win.state,
+    Enum and Enum.DamageMeterType or nil)
+  for i, btn in ipairs(menuBtns) do
+    local entry = model[i]
+    if entry then
+      btn:Show()
+      if entry.kind == "header" then
+        btn.label:SetText(entry.label)
+        btn.label:SetTextColor(0.83, 0.69, 0.22) -- gold header
+        btn:EnableMouse(false)
+        btn:SetScript("OnClick", nil)
+      else
+        btn:EnableMouse(true)
+        btn.label:SetText((entry.selected and "> " or "  ")
+          .. entry.label)
+        if not entry.enabled then
+          btn.label:SetTextColor(0.45, 0.45, 0.45)
+        elseif entry.selected then
+          btn.label:SetTextColor(1, 0.85, 0.25)
+        else
+          btn.label:SetTextColor(0.92, 0.90, 0.84) -- cream
+        end
+        btn:SetScript("OnClick", function()
+          if not entry.enabled then return end
+          local fresh = RefreshState(win)
+          if entry.kind == "mode" then
+            fresh.mode = entry.key
+          else
+            fresh.session = entry.key
+          end
+          win.scroll = 0 -- peer shape: change resets scroll
+          modeMenu:Hide()
+          dirty = true
+          Render(win)
+        end)
+      end
+    else
+      btn:Hide()
+    end
+  end
+  modeMenu:SetSize(204, 8 + #model * 18)
+  modeMenu:ClearAllPoints()
+  modeMenu:SetPoint("TOPRIGHT", win.menuBtn, "BOTTOMRIGHT", 0, -2)
+  modeMenu:Show()
+end
+
+-- Default anchors: side by side, bottom-right of centre.
+local DEFAULT_OFFSET = { { 40, -40 }, { 302, -40 } }
+
+-- Snap anchor seat lives in Logic (D.SnapAnchorPoint, FM
+-- ANCHOR_POINTS shape): a snapped follower anchors to the
+-- parent FRAME flush with the 2px gap, so dragging the parent
+-- carries it; dragging the follower detaches it.
+
+local function ScreenSize()
+  return UIParent:GetWidth(), UIParent:GetHeight()
+end
+
+-- Place one window from its saved state: snapped to the other
+-- window when its anchor is valid, else its absolute point,
+-- else the default side-by-side anchor.
+local function PositionWindow(win)
+  local state = RefreshState(win)
+  local other = windows[3 - win.index]
+  win.frame:ClearAllPoints()
+  if state.anchor and other
+    and D.AnchorValid(D.DB().windows, win.index) then
+    local a = D.SnapAnchorPoint(state.anchor.side)
+    win.frame:SetPoint(a[1], other.frame, a[2], a[3], a[4])
+  elseif state.x and state.y then
+    win.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+      state.x, state.y)
+  else
+    local off = DEFAULT_OFFSET[win.index]
+    win.frame:SetPoint("TOPLEFT", UIParent, "CENTER",
+      off[1], off[2])
+  end
+end
+local function PositionWindows()
+  for _, win in ipairs(windows) do PositionWindow(win) end
+end
+
+-- Save a window's absolute point through the fresh DB table
+-- (0.1.4 belt: captured state re-pointed, never orphaned).
+local function SavePoint(win, x, y)
+  local fresh = RefreshState(win)
+  fresh.x, fresh.y = x, y
+end
+
+-- Dropped near the other window's edge: snap to it, any of
+-- the four sides (0.2.1 widened catch). Returns true when
+-- snapped.
+local function TrySnap(win)
+  local other = windows[3 - win.index]
+  if not other or not other.frame:IsShown() then return false end
+  local f, o = win.frame, other.frame
+  local side = D.SnapSide(
+    { f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom() },
+    { o:GetLeft(), o:GetRight(), o:GetTop(), o:GetBottom() },
+    D.SNAP_THRESHOLD, D.SNAP_ALIGN)
+  if not side then return false end
+  local fresh = RefreshState(win)
+  fresh.anchor = { to = other.index, side = side }
+  if not D.AnchorValid(D.DB().windows, win.index) then
+    fresh.anchor = nil
+    return false
+  end
+  return true
+end
+
+local function BuildWindow(index)
+  local state = D.DB().windows[index]
+  local frame = CreateFrame("Frame", "IDATAMeter" .. index,
+    UIParent, "BackdropTemplate")
+  local w, h = D.ClampMeterSize(state.w, state.h)
+  state.w, state.h = w, h
+  local fresh = FreshState(index)
+  fresh.w, fresh.h = w, h
+  frame:SetSize(w, h)
+  -- Positioned by PositionWindows once both windows exist (a
+  -- snapped window anchors to the other window's frame).
+  frame:SetBackdrop({
+    bgFile = "Interface\\Buttons\\WHITE8X8",
+    edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+  })
+  frame:SetMovable(true)
+  frame:SetResizable(true)
+  if frame.SetResizeBounds then
+    pcall(frame.SetResizeBounds, frame,
+      D.METER_MIN_W, D.METER_MIN_H, D.METER_MAX_W, D.METER_MAX_H)
+  else
+    if frame.SetMinResize then
+      pcall(frame.SetMinResize, frame,
+        D.METER_MIN_W, D.METER_MIN_H)
+    end
+    if frame.SetMaxResize then
+      pcall(frame.SetMaxResize, frame,
+        D.METER_MAX_W, D.METER_MAX_H)
+    end
+  end
+  frame:EnableMouse(true)
+  -- Screen clamp (peer shape): a window cannot be dragged
+  -- off-screen. SetUserPlaced(false): named frames otherwise
+  -- get client layout-local restore that fights addon layout
+  -- (ForeverMeter MakeWindow trap, adopted).
+  frame:SetClampedToScreen(true)
+  if frame.SetUserPlaced then frame:SetUserPlaced(false) end
+  -- Drag handlers live on the header Button below (0.2.0 peer
+  -- shape). 0.1.9 registered drag on the whole frame, but the
+  -- surfaces that look grabbable -- big Mode/Current buttons,
+  -- close, bar rows -- are children eating the mouse first;
+  -- only bare transparent body dragged, so Thaxtin read it as
+  -- "no drag" until a grab landed there and it snapped. The
+  -- dark title strip is now the obvious handle, full width.
+  -- Own unprotected frames: move/resize work in combat.
+  -- Dragging a snapped follower detaches it; dragging the
+  -- parent carries the follower via its frame anchor.
+  local function OnHeaderDragStart()
+    local win = windows[index]
+    if win and D.DragDetach(RefreshState(win)) then
+      local x, y = frame:GetLeft(), frame:GetTop()
+      if x and y then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+      end
+    end
+    frame:StartMoving()
+  end
+  local function OnHeaderDragStop()
+    frame:StopMovingOrSizing()
+    if frame.SetUserPlaced then frame:SetUserPlaced(false) end
+    local win = windows[index]
+    if not win then return end
+    local x, y = frame:GetLeft(), frame:GetTop()
+    if x and y then
+      local sw, sh = ScreenSize()
+      x, y = D.ClampRectToScreen(x, y,
+        frame:GetWidth(), frame:GetHeight(), sw, sh)
+      frame:ClearAllPoints()
+      frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+      SavePoint(win, x, y)
+    end
+    -- Snap to the other window when dropped against its edge;
+    -- otherwise the detach/absolute point stands. Either way
+    -- the saved state is what a reload lands on. (Snap itself
+    -- live-proved 0.1.9: Thaxtin "wait just snapped".)
+    if not TrySnap(win) then
+      RefreshState(win).anchor = nil
+    end
+    PositionWindows()
+    dirty = true
+  end
+
+  local win = {
+    index = index, state = state, frame = frame,
+    rows = {}, visibleRows = D.METER_DEFAULT_ROWS,
+    scroll = 0, totalRows = 0, rowExtra = 0,
+  }
+
+  -- Header strip (0.2.0, ForeverMeter MakeWindow shape): one
+  -- 18px dark strip, title left, small dark Menu/Reset/X right.
+  -- The header Button is the drag surface; its children are
+  -- only the two small buttons, so the strip reads as the
+  -- handle. Hover highlight + tooltip for discoverability.
+  local header = CreateFrame("Button", nil, frame)
+  header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+  header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+  header:SetHeight(D.METER_HEADER_H - 2)
+  header:RegisterForDrag("LeftButton")
+  header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  header:SetScript("OnDragStart", OnHeaderDragStart)
+  header:SetScript("OnDragStop", OnHeaderDragStop)
+  local headerHi = header:CreateTexture(nil, "HIGHLIGHT")
+  headerHi:SetAllPoints(header)
+  headerHi:SetColorTexture(1, 0.85, 0.4, 0.12)
+  header:SetScript("OnEnter", function(self)
+    if GameTooltip then
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Drag to move")
+      GameTooltip:AddLine(
+        "Menu picks the mode and session. Drag against the "
+        .. "other window to snap them together.", 0.9, 0.9, 0.9)
+      GameTooltip:Show()
+    end
+  end)
+  header:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  -- Right-click header opens the Menu too (peer shape).
+  header:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then ToggleModeMenu(win) end
+  end)
+  win.header = header
+  win.headerBg = header:CreateTexture(nil, "BACKGROUND")
+  win.headerBg:SetAllPoints(header)
+
+  -- Small dark header buttons (peer MakeHeaderButton shape):
+  -- grey backdrop, black border, small font, gold on hover.
+  local function HeaderButton(text, width)
+    local btn = CreateFrame("Button", nil, header,
+      "BackdropTemplate")
+    btn:SetSize(width, D.METER_HEADER_BTN_H)
+    btn:SetBackdrop({
+      bgFile = "Interface\\Buttons\\WHITE8X8",
+      edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+    })
+    btn:SetBackdropColor(0.25, 0.25, 0.25, 0.9)
+    btn:SetBackdropBorderColor(0, 0, 0, 1)
+    btn:SetNormalFontObject("GameFontHighlightSmall")
+    btn:SetHighlightFontObject("GameFontNormalSmall")
+    btn:SetText(text)
+    return btn
+  end
+  local close = HeaderButton("X", D.METER_CLOSE_W)
+  close:SetPoint("RIGHT", header, "RIGHT", -2, 0)
+  close:SetScript("OnClick", function()
+    D.SetMeterWindowShown(index, false)
+  end)
+  -- Reset beside Menu (0.2.2, peer 38x14; order Menu, Reset,
+  -- X -- X stays far right). Honest tooltip: the reset is
+  -- global to Blizzard's sessions, never a surprise.
+  win.resetBtn = HeaderButton("Reset", D.METER_RESET_W)
+  win.resetBtn:SetPoint("RIGHT", close, "LEFT", -2, 0)
+  win.resetBtn:SetScript("OnClick", function()
+    D.ResetMeterData()
+  end)
+  win.resetBtn:SetScript("OnEnter", function(self)
+    if GameTooltip then
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Reset meter data")
+      GameTooltip:AddLine(
+        "Clears current and overall, both windows.",
+        0.9, 0.9, 0.9)
+      GameTooltip:Show()
+    end
+  end)
+  win.resetBtn:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  win.menuBtn = HeaderButton("Menu", D.METER_MENU_W)
+  win.menuBtn:SetPoint("RIGHT", win.resetBtn, "LEFT", -2, 0)
+  win.menuBtn:SetScript("OnClick", function()
+    ToggleModeMenu(win)
+  end)
+
+  win.titleText = header:CreateFontString(nil, "OVERLAY",
+    "GameFontNormalSmall")
+  win.titleText:SetPoint("LEFT", header, "LEFT", 4, 0)
+  win.titleText:SetPoint("RIGHT", win.menuBtn, "LEFT", -4, 0)
+  win.titleText:SetJustifyH("LEFT")
+  win.titleText:SetWordWrap(false)
+  win.titleText:SetTextColor(1, 0.82, 0)
+  win.titleText:SetShadowOffset(1, -1)
+  win.titleText:SetShadowColor(0, 0, 0, 1)
+
+  -- Resize grip, bottom-right corner, always visible (0.1.9,
+  -- ForeverMeter grip shape): peer grabber texture + highlight
+  -- on hover, full alpha whatever the body opacity, tooltip so
+  -- the affordance reads at a glance (John Proof).
+  local grip = CreateFrame("Button", nil, frame)
+  grip:SetSize(16, 16)
+  grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+  grip:SetFrameLevel(frame:GetFrameLevel() + 10)
+  grip:SetAlpha(1)
+  grip:SetNormalTexture(
+    "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetHighlightTexture(
+    "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  grip:RegisterForDrag("LeftButton")
+  grip:SetScript("OnEnter", function(self)
+    if GameTooltip then
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Drag to resize")
+      GameTooltip:Show()
+    end
+  end)
+  grip:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  -- Manual cursor-follow sizing (peer plumbing): StartSizing
+  -- fires no OnMouseUp on this client, so the old
+  -- OnMouseDown/OnMouseUp grip could never finish a resize
+  -- (Thaxtin live: "cant resize anything"). Drag events are
+  -- the reliable route: pin the top-left corner absolute,
+  -- follow the cursor each frame, clamp to meter bounds and
+  -- screen edges, write size through the fresh DB table live.
+  local sizing = false
+  local function FollowCursor()
+    if not sizing then return end
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if not left or not top then return end
+    local cx, cy = GetCursorPosition()
+    local scale = frame:GetEffectiveScale() or 1
+    if scale <= 0 then scale = 1 end
+    local sw, sh = ScreenSize()
+    local nw, nh = D.ResizeSize(left, top,
+      cx / scale, cy / scale, sw, sh)
+    frame:SetSize(nw, nh)
+    local fresh = RefreshState(win)
+    fresh.w, fresh.h = nw, nh
+    state.w, state.h = nw, nh
+    Layout(win)
+    dirty = true
+  end
+  grip:SetScript("OnDragStart", function()
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if not left or not top then return end
+    sizing = true
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    grip:SetScript("OnUpdate", FollowCursor)
+  end)
+  grip:SetScript("OnDragStop", function()
+    if not sizing then return end
+    sizing = false
+    grip:SetScript("OnUpdate", nil)
+    local sw, sh = D.ClampMeterSize(
+      frame:GetWidth(), frame:GetHeight())
+    frame:SetSize(sw, sh)
+    local fresh = RefreshState(win)
+    fresh.w, fresh.h = sw, sh
+    state.w, state.h = sw, sh
+    local x, y = frame:GetLeft(), frame:GetTop()
+    if x and y then SavePoint(win, x, y) end
+    -- Re-apply snap anchor / absolute point after sizing (a
+    -- snapped follower re-seats against its parent; a resized
+    -- parent carries its follower with it).
+    PositionWindows()
+    Layout(win)
+    dirty = true
+    Render(win)
+  end)
+  win.grip = grip
+
+  -- Scrollbar track/thumb (0.2.3): right edge below header,
+  -- stopping above the grip so the two never fight. Hidden
+  -- until overflow (UpdateScrollbar). Mouse disabled.
+  local track = CreateFrame("Frame", nil, frame)
+  track:SetWidth(D.METER_SCROLLBAR_W)
+  track:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1,
+    -D.METER_HEADER_H - 1)
+  track:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 18)
+  track:SetFrameLevel(frame:GetFrameLevel() + 5)
+  track:EnableMouse(false)
+  local trackBg = track:CreateTexture(nil, "BACKGROUND")
+  trackBg:SetAllPoints(track)
+  trackBg:SetColorTexture(0, 0, 0, 0.45)
+  win.scrollThumb = track:CreateTexture(nil, "OVERLAY")
+  win.scrollThumb:SetWidth(D.METER_SCROLLBAR_W)
+  win.scrollThumb:SetColorTexture(0.85, 0.65, 0.25, 0.9)
+  win.scrollTrack = track
+  track:Hide()
+  win.scrollThumb:Hide()
+
+  -- Wheel scrolls rows (0.2.3, peer body-wheel shape, 1
+  -- row/notch). Header wheel scrolls too -- peer cycles mode
+  -- there, rejected: surprise flips while aiming to scroll.
+  local function OnWheel(_, delta)
+    local nextScroll = D.ScrollWheel(win.scroll, delta,
+      win.totalRows, win.visibleRows)
+    if nextScroll ~= win.scroll then
+      win.scroll = nextScroll
+      dirty = true
+      Render(win)
+    end
+  end
+  frame:EnableMouseWheel(true)
+  frame:SetScript("OnMouseWheel", OnWheel)
+  header:EnableMouseWheel(true)
+  header:SetScript("OnMouseWheel", OnWheel)
+
+  frame:SetScript("OnSizeChanged", function()
+    Layout(win)
+    dirty = true
+  end)
+
+  ApplyOpacity(win)
+  Layout(win)
+  if state.shown ~= false then
+    frame:Show() -- John Proof default: both on, zero setup
+  else
+    frame:Hide()
+  end
+  return win
+end
+
+function D.InitMeter()
+  if windows[1] then return end
+  windows[1] = BuildWindow(1)
+  windows[2] = BuildWindow(2)
+  PositionWindows() -- saved points / snap anchor, as left
+
+  local ev = CreateFrame("Frame")
+  local function reg(event) pcall(ev.RegisterEvent, ev, event) end
+  reg("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+  reg("DAMAGE_METER_COMBAT_SESSION_UPDATED")
+  reg("DAMAGE_METER_RESET")
+  reg("ADDON_RESTRICTION_STATE_CHANGED")
+  reg("UNIT_THREAT_LIST_UPDATE")
+  reg("UNIT_THREAT_SITUATION_UPDATE")
+  reg("PLAYER_TARGET_CHANGED")
+  reg("PLAYER_REGEN_ENABLED")
+  reg("PLAYER_REGEN_DISABLED")
+  reg("UNIT_SPELLCAST_SUCCEEDED")
+  reg("ENCOUNTER_START")
+  reg("GROUP_ROSTER_UPDATE")
+  -- Seed historical Deaths recaps before any feign mark
+  -- can exist: already-counted entries stay counted.
+  pcall(ScanDeaths)
+  ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
+    dirty = true
+    local now = GetTime and GetTime() or 0
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+      -- Peer shape: secret spellID bail (comparing one
+      -- throws); group units only; GUID/name readable.
+      if not D.Readable(spellID)
+        or spellID ~= D.FEIGN_SPELL_ID then return end
+      if type(unit) ~= "string"
+        or not (unit == "player"
+          or unit:match("^party%d$")
+          or unit:match("^raid%d+$")) then return end
+      local guid = UnitGUID and UnitGUID(unit)
+      if not D.Readable(guid) then guid = nil end
+      local name = UnitName and UnitName(unit)
+      if not D.Readable(name) then name = nil end
+      D.MarkFeign(deathCache, guid, name, unit, now)
+    elseif event == "PLAYER_REGEN_DISABLED"
+      or event == "ENCOUNTER_START" then
+      -- New segment: stale marks would mis-filter real
+      -- deaths (peer clear). History stays for entries
+      -- first seen secret during the window.
+      D.EndFeignMarks(deathCache, now)
+    elseif event == "GROUP_ROSTER_UPDATE" then
+      D.EndFeignMarks(deathCache, now, function(m)
+        return m.unit ~= nil
+          and not (UnitExists and UnitExists(m.unit))
+      end)
+    end
+  end)
+
+  -- 0.2s coalesced redraw tick; events only set the dirty flag.
+  local elapsed = 0
+  ev:SetScript("OnUpdate", function(_, dt)
+    elapsed = elapsed + dt
+    if elapsed >= 0.2 then
+      elapsed = 0
+      if dirty or (UnitAffectingCombat
+        and UnitAffectingCombat("player")) then
+        dirty = false
+        pcall(ScanDeaths)
+        RenderAll()
+      end
+    end
+  end)
+  dirty = true
+end

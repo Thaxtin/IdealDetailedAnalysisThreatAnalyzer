@@ -1,0 +1,1085 @@
+-- Ideal Detailed Analysis & Threat Analyzer (IDATA) — pure logic.
+-- No WoW API here: callers guard secret values first and pass only
+-- readable data (or explicit secret flags) into these functions.
+-- That split is what the bench suite tests headless.
+
+IDATA = IDATA or {}
+local D = IDATA
+D.VERSION = "0.3.0"
+D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
+D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
+
+-- Band (UnitThreatSituation 0-3, readable) -> warning icon state.
+-- opts: isTank (bool), otherTank (bool, another tank/pet holds it),
+-- engaged (bool, mob positively fighting the group; for the "?" state),
+-- bandSecret (bool). Returns "hidden"|"yellow"|"red"|"green"|"blue"|"unknown".
+function D.IconState(band, opts)
+  opts = opts or {}
+  if opts.bandSecret then
+    -- POC v0: secret band hides the icon, except the tank honesty
+    -- state: tank + engaged + own state unknown -> "?".
+    if opts.isTank and opts.engaged then return "unknown" end
+    return "hidden"
+  end
+  if band == nil then return "hidden" end -- not on threat table
+  if opts.isTank then
+    if band == 3 then return "green" end
+    if band == 2 then return "yellow" end
+    -- band 0/1: lost it. Blue when another tank/pet holds it.
+    if opts.otherTank then return "blue" end
+    return "red"
+  end
+  -- DPS / healer
+  if band == 0 then return "hidden" end
+  if band == 1 then return "yellow" end
+  return "red" -- 2/3: it is on you
+end
+
+-- Plate label decision from readable state only. The % value itself
+-- never reaches here (blind sink in Plates.lua).
+-- status: readable band or nil; statusSecret: bool; hasPct: the
+-- detailed call returned a non-nil scaled % (nil-check only upstream).
+-- Returns show (bool), colourKey, you (bool: mob is on the player).
+function D.LabelState(status, statusSecret, hasPct)
+  if not hasPct and not statusSecret and status == nil then
+    return false, "neutral", false -- not on the threat table
+  end
+  if statusSecret then
+    return hasPct and true or false, "neutral", false
+  end
+  if status == nil then return false, "neutral", false end
+  if status >= 2 then return true, "red", true end
+  if status == 1 then return true, "yellow", false end
+  return true, "green", false
+end
+
+-- Plate label offset (0.1.8, live-measured): peers anchor label text
+-- to the healthBar side with a 4px gap (Sexy/NKThreat/Senpai/NToT),
+-- but IMAGE's level box sits right of the bar, ~44 units wide, so
+-- the old +16 start hid the % digits under the box (Thaxtin
+-- 2026-12-25 screenshot: only "%" peeking out, holder half under).
+-- Label starts past the box plus the peer gap; on stock plates the
+-- same offset just leaves clear space. Coexistence anchor only --
+-- no IMAGE detection or yield (Thaxtin ruling).
+D.PLATE_LEVEL_BOX_W = 44
+D.PLATE_LABEL_GAP = 4
+function D.PlateLabelOffset()
+  return D.PLATE_LEVEL_BOX_W + D.PLATE_LABEL_GAP
+end
+
+-- Threat window title (ForeverMeter shape: "Threat - <target>").
+-- Readable name truncated here; secret name never reaches Lua --
+-- Meter.lua blind-sinks it and the title width truncates visually.
+D.THREAT_TITLE_NAME_MAX = 24
+function D.ThreatTitle(index, name)
+  local prefix = "IDATA " .. tostring(index or 1)
+    .. " \226\128\148 Threat"
+  if type(name) ~= "string" or name == "" then
+    return prefix .. " (no target)"
+  end
+  if #name > D.THREAT_TITLE_NAME_MAX then
+    name = name:sub(1, D.THREAT_TITLE_NAME_MAX - 3) .. "..."
+  end
+  return prefix .. " - " .. name
+end
+
+-- Role ladder: manual override > assigned role / MAINTANK >
+-- tank form/aura > cached last-known > dps.
+-- signals: override ("auto"|"tank"|"dps"), assigned ("TANK"|"DAMAGER"|
+-- "HEALER"|"NONE"|nil when secret/unreadable), maintank (bool|nil),
+-- formTank (bool|nil), auraTank (bool|nil), cached ("tank"|"dps"|nil).
+-- Returns role ("tank"|"dps"), source string.
+function D.ResolveRole(signals)
+  signals = signals or {}
+  if signals.override == "tank" then return "tank", "override" end
+  if signals.override == "dps" then return "dps", "override" end
+  if signals.assigned == "TANK" or signals.maintank then
+    return "tank", "assigned"
+  end
+  if signals.assigned == "DAMAGER" or signals.assigned == "HEALER" then
+    return "dps", "assigned"
+  end
+  if signals.formTank or signals.auraTank then
+    return "tank", "form"
+  end
+  if signals.formTank == false and signals.auraTank == false then
+    return "dps", "form"
+  end
+  if signals.cached == "tank" or signals.cached == "dps" then
+    return signals.cached, "cached"
+  end
+  return "dps", "default"
+end
+
+-- Tank form ids on Forever: Bear 5, Dire Bear 8, Defensive Stance 18.
+-- (BEAR_FORM constant is nil on Forever — shipped trap, use numbers.)
+function D.IsTankForm(formID)
+  return formID == 5 or formID == 8 or formID == 18
+end
+
+local STATUS_WORD = {
+  [0] = "below tank", [1] = "above tank",
+  [2] = "insecure aggro", [3] = "aggro",
+}
+local STATUS_FILL = { [0] = 25, [1] = 50, [2] = 75, [3] = 100 }
+
+function D.StatusWord(status) return STATUS_WORD[status] end
+function D.StatusFill(status) return STATUS_FILL[status] or 0 end
+
+-- Threat collector rows from pre-guarded entries.
+-- entry: { name, class, isPlayer, isTanking, status, rawPct,
+--          secret (bool: detailed values were secret) }
+-- Numeric entries: tank pinned 100, others raw %, sorted descending.
+-- Secret entries: status-word fallback rows (ForeverMeter shape),
+-- sorted by status descending after numeric rows. Entries with no
+-- status and no numbers are omitted (not on the threat table).
+-- Returns rows, anyNumeric. Row: { name, class, isPlayer, pct|nil,
+-- word|nil, fill (0-100 bar), warn (bool), status }
+function D.BuildThreatRows(entries)
+  local numeric, fallback = {}, {}
+  for _, e in ipairs(entries or {}) do
+    if e.secret then
+      if e.status ~= nil then
+        fallback[#fallback + 1] = {
+          name = e.name, class = e.class, isPlayer = e.isPlayer,
+          pct = nil, word = STATUS_WORD[e.status],
+          fill = STATUS_FILL[e.status] or 0,
+          warn = e.status == 1, status = e.status,
+        }
+      end
+    elseif e.status ~= nil and e.rawPct ~= nil then
+      local pct = e.isTanking and 100 or e.rawPct
+      numeric[#numeric + 1] = {
+        name = e.name, class = e.class, isPlayer = e.isPlayer,
+        pct = pct, word = nil, fill = math.min(pct, 100),
+        warn = e.status == 1, status = e.status,
+      }
+    end
+  end
+  table.sort(numeric, function(a, b)
+    if a.pct ~= b.pct then return a.pct > b.pct end
+    return (a.name or "") < (b.name or "")
+  end)
+  table.sort(fallback, function(a, b)
+    if a.status ~= b.status then return a.status > b.status end
+    return (a.name or "") < (b.name or "")
+  end)
+  local rows = {}
+  for _, r in ipairs(numeric) do rows[#rows + 1] = r end
+  for _, r in ipairs(fallback) do rows[#rows + 1] = r end
+  return rows, #numeric > 0
+end
+
+-- Meter rows (any Blizzard mode), readable path only (secret path renders blind in
+-- Meter.lua, API order kept). sources: { name, class, total,
+-- perSecond, isLocalPlayer }; sessionTotal readable number or nil.
+-- Returns rows in input order with pct|nil attached.
+function D.BuildMeterRows(sources, sessionTotal)
+  local rows = {}
+  for i, s in ipairs(sources or {}) do
+    local pct = nil
+    if sessionTotal and sessionTotal > 0 and s.total then
+      pct = s.total / sessionTotal * 100
+    end
+    rows[i] = {
+      name = s.name, class = s.class, total = s.total,
+      perSecond = s.perSecond, isLocalPlayer = s.isLocalPlayer,
+      pct = pct,
+    }
+  end
+  return rows
+end
+
+-- Meter modes (0.1.2, Thaxtin: all modes Blizzard offers, plus
+-- Threat). Blizzard modes read C_DamageMeter via Enum.DamageMeterType
+-- feature-detection in Meter.lua; Threat is our own collector.
+-- DPS/HPS are NOT the Dps/Hps enum sessions (0.1.7 peer pipe,
+-- Thaxtin live: ours erratic, ForeverMeter steady): peer DPS mode
+-- is the DamageDone session showing the amountPerSecond column,
+-- HPS likewise HealingDone (research/peer-plumbing.md meter
+-- section + 0.1.6 addendum: FM PerSecond, EUI AmountPerSecond).
+-- So dps/hps feature-detect on DamageDone/HealingDone; saved
+-- mode keys unchanged.
+-- kind: "total" | "perSecond" | "count" | "threat" (value rendering).
+D.MODES = {
+  { key = "damage", label = "Damage", enum = "DamageDone",
+    kind = "total" },
+  { key = "dps", label = "DPS", enum = "DamageDone",
+    kind = "perSecond" },
+  { key = "threat", label = "Threat", enum = nil, kind = "threat" },
+  { key = "healing", label = "Healing", enum = "HealingDone",
+    kind = "total" },
+  { key = "hps", label = "HPS", enum = "HealingDone",
+    kind = "perSecond" },
+  { key = "absorbs", label = "Absorbs", enum = "Absorbs",
+    kind = "total" },
+  { key = "interrupts", label = "Interrupts", enum = "Interrupts",
+    kind = "count" },
+  { key = "dispels", label = "Dispels", enum = "Dispels",
+    kind = "count" },
+  { key = "damageTaken", label = "Damage Taken",
+    enum = "DamageTaken", kind = "total" },
+  { key = "avoidableDamageTaken", label = "Avoidable Damage Taken",
+    short = "Avoidable Taken",
+    enum = "AvoidableDamageTaken", kind = "total" },
+  { key = "deaths", label = "Deaths", enum = "Deaths",
+    kind = "count" },
+  { key = "enemyDamageTaken", label = "Enemy Damage Taken",
+    short = "Enemy Damage",
+    enum = "EnemyDamageTaken", kind = "total" },
+}
+local MODE_BY_KEY = {}
+for _, def in ipairs(D.MODES) do MODE_BY_KEY[def.key] = def end
+
+function D.ModeDef(mode) return MODE_BY_KEY[mode] end
+function D.ValidMode(mode) return MODE_BY_KEY[mode] ~= nil end
+function D.ModeLabel(mode)
+  local def = MODE_BY_KEY[mode]
+  return def and def.label or "Damage"
+end
+function D.IsThreatMode(mode) return mode == "threat" end
+-- Short label for the meter button; full label in title + menu.
+function D.ModeShortLabel(mode)
+  local def = MODE_BY_KEY[mode]
+  if not def then return "Damage" end
+  return def.short or def.label
+end
+
+-- Modes actually offered: Threat always; a Blizzard mode only when
+-- its Enum.DamageMeterType entry exists (missing enum = absent from
+-- the menu, never an error). enumTable nil = nothing feature-detected
+-- yet, so every Blizzard mode is assumed present (bench default).
+function D.AvailableModes(enumTable)
+  local out = {}
+  for _, def in ipairs(D.MODES) do
+    if def.kind == "threat" or enumTable == nil
+      or enumTable[def.enum] ~= nil then
+      out[#out + 1] = def
+    end
+  end
+  return out
+end
+
+-- Saved-mode migration: old 0.1.1 values ("damage"/"threat") stay
+-- valid as-is; unknown values and modes whose enum vanished fall
+-- back to Damage (John Proof first-login default).
+function D.MigrateMode(saved, enumTable)
+  local def = MODE_BY_KEY[saved]
+  if not def then return "damage" end
+  if def.kind ~= "threat" and enumTable ~= nil
+    and enumTable[def.enum] == nil then
+    return "damage"
+  end
+  return saved
+end
+
+-- Cycle through available modes (menu is primary; kept for slash /
+-- future keybind use).
+function D.NextMode(mode, enumTable)
+  local avail = D.AvailableModes(enumTable)
+  for i, def in ipairs(avail) do
+    if def.key == mode then
+      return avail[i % #avail + 1].key
+    end
+  end
+  return "damage"
+end
+function D.NextSession(session)
+  return session == "overall" and "current" or "overall"
+end
+function D.ValidSession(s) return s == "current" or s == "overall" end
+
+-- Window Menu model (0.2.0, ForeverMeter header shape): mode and
+-- session both live in the one Menu, checked entries, no big
+-- header button row. Session entries grey out in Threat, which
+-- ignores the session toggle. Pure list; Meter.lua renders it.
+function D.MenuModel(state, enumTable)
+  state = type(state) == "table" and state or {}
+  local out = { { kind = "header", label = "Mode" } }
+  for _, def in ipairs(D.AvailableModes(enumTable)) do
+    out[#out + 1] = { kind = "mode", key = def.key,
+      label = def.label, selected = state.mode == def.key,
+      enabled = true }
+  end
+  out[#out + 1] = { kind = "header", label = "Session" }
+  local threat = state.mode == "threat"
+  for _, sess in ipairs({ "current", "overall" }) do
+    out[#out + 1] = { kind = "session", key = sess,
+      label = sess == "current" and "Current fight" or "Overall",
+      selected = (state.session or "current") == sess,
+      enabled = not threat }
+  end
+  return out
+end
+-- Which source field a mode's value column shows (0.1.5 fix:
+-- DPS/HPS rendered totalAmount with a "/s" suffix, so a 1.6K
+-- fight total read as 1.6K per second -- Thaxtin live catch).
+-- Per-second modes show amountPerSecond (peer mechanism,
+-- research/peer-plumbing.md meter section); if that field is
+-- absent, fall back to the plain total with NO "/s" suffix --
+-- never label a total as per-second. Total/count modes always
+-- show totalAmount plain. Returns field name, suffix.
+function D.MeterValueField(kind, hasPerSecond)
+  if kind == "perSecond" and hasPerSecond then
+    return "amountPerSecond", "/s"
+  end
+  return "totalAmount", ""
+end
+
+-- Readable per-second value, FM PerSecond shape (0.1.7): the
+-- API amountPerSecond when it is a positive readable number;
+-- when the API gives 0/nil (out of combat), total/duration.
+-- READABLE ONLY -- callers pass nil for anything secret, so no
+-- comparison ever touches a secret. Returns number or nil.
+function D.PerSecondValue(total, perSecond, durationSeconds)
+  if type(perSecond) == "number" and perSecond > 0 then
+    return perSecond
+  end
+  if type(total) == "number" and type(durationSeconds) == "number"
+    and durationSeconds > 0 then
+    return total / durationSeconds
+  end
+  if type(perSecond) == "number" then return perSecond end
+  return nil
+end
+
+-- Readable meter value, peer shape (0.1.6 addendum in
+-- research/peer-plumbing.md): ForeverMeter FormatValue tiers --
+-- >=1M two decimals, >=1000 one decimal k, under 10 keeps one
+-- decimal so 0.8/s never reads 0, else floor. READABLE ONLY:
+-- never call on a secret (comparisons throw); secret values go
+-- through the blind sinks in Meter.lua. AbbreviateNumbers bare
+-- is never used on a float: under 1000 it returns raw decimals
+-- (peer-confirmed, the 74.22727272727273/s live print).
+function D.FormatMeterValue(v)
+  if type(v) ~= "number" then return "" end
+  if v >= 1000000 then return string.format("%.2fM", v / 1000000) end
+  if v >= 1000 then return string.format("%.1fk", v / 1000) end
+  if v < 10 and v ~= math.floor(v) then
+    return string.format("%.1f", v)
+  end
+  return tostring(math.floor(v))
+end
+
+-- Row column math (peer structure): value column is right-
+-- anchored and self-sizing; name RIGHT anchors to value LEFT
+-- minus this gap, so the name truncates and can never overlap
+-- the value at any width, min included.
+D.METER_NAME_VALUE_GAP = 4
+function D.MeterNameWidth(windowW, valueW)
+  -- row inset 3 each side (peer), name starts 5 into the bar,
+  -- value right-anchored 3 from the bar edge
+  return (windowW - 6) - 5 - D.METER_NAME_VALUE_GAP - (valueW + 3)
+end
+
+-- Percent column format: whole number (100%, not 100.0%).
+function D.FormatMeterPct(pct)
+  return string.format("%.0f%%", pct)
+end
+
+-- Count-mode aggregation (0.2.4, corrected 0.2.5). Peer
+-- evidence (research addendum 2026-12-26): EllesmereUI treats
+-- Deaths as per-death entries -- value column is death time
+-- (blank on Overall), bar max fixed 1, rows shown only with a
+-- readable deathRecapID > 0; totalAmount is not a death count.
+-- Interrupts/Dispels are its count modes: totalAmount shown
+-- as the count (Blizzard-aggregated per player). ForeverMeter
+-- renders rows as-is. ThreatClassic2 has no DamageMeter modes.
+-- So: Deaths count = entries per player, totalAmount ignored,
+-- entries without a readable positive recap ID dropped (the
+-- duplicate unkeyed "Griff 0" rows Thaxtin saw live).
+-- Interrupts/Dispels keep sum-of-readable-totals when positive
+-- (aggregated totals), else entry count. Unkeyed (secret
+-- identity) entries cannot be grouped without reading a
+-- secret: kept as blind rows after grouped rows; Meter blanks
+-- their Deaths value instead of printing a misleading 0.
+-- entries: { key, name, class, isLocalPlayer, total, recap,
+-- recapKnown, src }. Sorted count desc, name asc ties.
+function D.AggregateCountRows(entries, modeKey)
+  local groups, order, unkeyed = {}, {}, {}
+  for _, e in ipairs(entries or {}) do
+    if type(e) == "table" and modeKey == "deaths"
+      and not (e.recapKnown and type(e.recap) == "number"
+        and e.recap > 0) then
+      -- No readable positive recap: not a displayable death
+      -- (EllesmereUI IsDisplayableDeath shape).
+    elseif type(e) == "table" and e.key ~= nil then
+      local g = groups[e.key]
+      if not g then
+        g = { key = e.key, name = e.name, class = e.class,
+          isLocalPlayer = e.isLocalPlayer, src = e.src,
+          entries = 0, totalSum = 0 }
+        groups[e.key] = g
+        order[#order + 1] = g
+      end
+      g.entries = g.entries + 1
+      if type(e.total) == "number" then
+        g.totalSum = g.totalSum + e.total
+      end
+      if e.isLocalPlayer then g.isLocalPlayer = true end
+    elseif type(e) == "table" then
+      unkeyed[#unkeyed + 1] = { key = nil, name = e.name,
+        class = e.class, isLocalPlayer = e.isLocalPlayer,
+        src = e.src, entries = 1, count = nil, pct = nil }
+    end
+  end
+  local sum = 0
+  for _, g in ipairs(order) do
+    if modeKey == "deaths" then
+      g.count = g.entries
+    else
+      g.count = g.totalSum > 0 and g.totalSum or g.entries
+    end
+    sum = sum + g.count
+  end
+  table.sort(order, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return (a.name or "") < (b.name or "")
+  end)
+  local rows, maxCount = {}, 0
+  for _, g in ipairs(order) do
+    g.pct = sum > 0 and g.count / sum * 100 or nil
+    if g.count > maxCount then maxCount = g.count end
+    rows[#rows + 1] = g
+  end
+  for _, g in ipairs(unkeyed) do rows[#rows + 1] = g end
+  return rows, maxCount
+end
+
+-- Death identity cache (0.2.8). Thaxtin live 2026-12-26
+-- rejected the peer as-is shape: in combat Deaths was a long
+-- list, each death its own line; he wants per-player counts
+-- in combat too, without the 0.2.4 spasm. deathRecapID is
+-- NeverSecret and unique per death (EllesmereUI evidence,
+-- research addendum), so it is the stable join key: whenever
+-- an entry's identity is readable, cache[recap] = identity;
+-- when identity goes secret mid-fight, the readable recap
+-- still resolves to the cached player and the death counts
+-- under them. One shape always: aggregated groups (count
+-- desc) plus an unkeyed tail only for deaths never yet seen
+-- readable (brand-new mid-fight), which join their group
+-- once readable -- no whole-shape flip, no spasm. Session
+-- only, never SavedVariables; bounded FIFO; cleared on
+-- Reset. Secrets are never read or compared: recap enters
+-- readable-only (Meter), identity only when readable.
+D.DEATH_CACHE_MAX = 512
+function D.NewDeathCache()
+  return { map = {}, order = {}, seen = {}, seenOrder = {},
+    feignRecaps = {}, feignMarks = {} }
+end
+function D.ClearDeathCache(cache)
+  if type(cache) == "table" then
+    cache.map, cache.order = {}, {}
+    cache.seen, cache.seenOrder = {}, {}
+    cache.feignRecaps, cache.feignMarks = {}, {}
+  end
+  return cache
+end
+
+-- Feign Death filtering (0.2.9, Thaxtin ordered). Peer
+-- mechanism (EllesmereUI, research addendum 2026-12-26):
+-- prospective UNIT_SPELLCAST_SUCCEEDED 5384 watch, caster
+-- GUID readable-only, secret spellID bail; marks cleared
+-- at combat/encounter start and on readable 0 HP / leaving
+-- group. Adapted narrower than EUI's GUID-wide filter: we
+-- tag only the specific new recapID first seen during the
+-- feign window and exclude only it from counts, so the
+-- hunter's real deaths still count and historical entries
+-- already seen stay counted (they cannot be unpicked --
+-- honest from Reset/load onward). An entry first seen with
+-- secret identity stays unresolved: when identity reads
+-- plain later, it tags only if first-seen fell inside a
+-- matching mark's window. Mark history is session-only
+-- (bounded by the death cache cap), cleared on Reset.
+-- Feign lasts at most ~6 minutes; stand/0-HP/segment
+-- clears end a mark sooner, expiry bounds the rest.
+D.FEIGN_SPELL_ID = 5384
+D.FEIGN_WINDOW = 360
+local function EnsureFeign(cache)
+  if not cache then return false end
+  cache.seen = cache.seen or {}
+  cache.seenOrder = cache.seenOrder or {}
+  cache.feignRecaps = cache.feignRecaps or {}
+  cache.feignMarks = cache.feignMarks or {}
+  return true
+end
+-- Mark a feign cast. guid/name/unit readable-only (Meter
+-- guards); either identity may be nil, not both.
+function D.MarkFeign(cache, guid, name, unit, now)
+  if not EnsureFeign(cache) then return end
+  if guid == nil and name == nil then return end
+  if type(now) ~= "number" then return end
+  cache.feignMarks[#cache.feignMarks + 1] = {
+    guid = guid, name = name, unit = unit,
+    start = now, ends = now + D.FEIGN_WINDOW }
+  while #cache.feignMarks > D.DEATH_CACHE_MAX do
+    table.remove(cache.feignMarks, 1)
+  end
+end
+-- End active marks (stand, 0 HP, segment start, left
+-- group): history stays for unresolved entries, but an
+-- entry first seen at/after the end counts. matchFn(mark)
+-- optional; nil ends every active mark.
+function D.EndFeignMarks(cache, now, matchFn)
+  if not EnsureFeign(cache) then return end
+  if type(now) ~= "number" then return end
+  for _, m in ipairs(cache.feignMarks) do
+    if m.ends > now and (not matchFn or matchFn(m)) then
+      m.ends = now
+    end
+  end
+end
+local function FeignMatch(cache, e, firstSeen)
+  for _, m in ipairs(cache.feignMarks) do
+    if firstSeen >= m.start and firstSeen < m.ends
+      and ((m.guid ~= nil and e.key == m.guid)
+        or (m.name ~= nil and (e.key == m.name
+          or e.name == m.name))) then
+      return true
+    end
+  end
+  return false
+end
+-- Observe Deaths entries (Meter scans both sessions on
+-- its tick, so first-seen timing holds even when no
+-- Deaths window is showing). Records first-seen per
+-- recap, tags feign recaps, resolves identities that
+-- have become readable. Entries seen before any mark
+-- are historical: never tagged after the fact.
+function D.ObserveDeaths(cache, entries, now)
+  if not EnsureFeign(cache) then return end
+  if type(now) ~= "number" then now = 0 end
+  for _, e in ipairs(entries or {}) do
+    if type(e) == "table" and e.recapKnown
+      and type(e.recap) == "number" and e.recap > 0 then
+      local seen = cache.seen[e.recap]
+      if not seen then
+        seen = { firstSeen = now, resolved = false }
+        cache.seen[e.recap] = seen
+        cache.seenOrder[#cache.seenOrder + 1] = e.recap
+        while #cache.seenOrder > D.DEATH_CACHE_MAX do
+          local old = table.remove(cache.seenOrder, 1)
+          cache.seen[old] = nil
+          cache.feignRecaps[old] = nil
+        end
+      end
+      if not seen.resolved and e.key ~= nil then
+        seen.resolved = true
+        if FeignMatch(cache, e, seen.firstSeen) then
+          cache.feignRecaps[e.recap] = true
+        end
+      end
+    end
+  end
+end
+function D.IsFeignRecap(cache, recap)
+  return cache ~= nil and cache.feignRecaps ~= nil
+    and recap ~= nil and cache.feignRecaps[recap] == true
+end
+local function LearnDeath(cache, e)
+  if not (cache and e.recapKnown
+    and type(e.recap) == "number" and e.recap > 0
+    and e.key ~= nil) then return end
+  if not cache.map[e.recap] then
+    cache.order[#cache.order + 1] = e.recap
+    while #cache.order > D.DEATH_CACHE_MAX do
+      cache.map[table.remove(cache.order, 1)] = nil
+    end
+  end
+  cache.map[e.recap] = { key = e.key, name = e.name,
+    class = type(e.class) == "string" and e.class or nil,
+    isLocalPlayer = e.isLocalPlayer }
+end
+
+-- Count rows (0.2.8). Deaths: always aggregated via the
+-- recap identity cache above, in and out of combat.
+-- Interrupts/Dispels have no recapID or other stable
+-- per-entry id to cache against, so they keep the 0.2.6
+-- stable rule -- API rows as-is in combat or on any secret
+-- identity, aggregation only out of combat with the whole
+-- set readable -- rather than inventing a join. Returns
+-- rows, maxCount, aggregated (bool).
+function D.CountRows(entries, modeKey, inCombat, cache, now)
+  local kept, allKeyed = {}, true
+  for _, e in ipairs(entries or {}) do
+    if type(e) == "table" then
+      if modeKey == "deaths"
+        and not (e.recapKnown and type(e.recap) == "number"
+          and e.recap > 0) then
+        -- Not a displayable death (0.2.5 filter).
+      else
+        kept[#kept + 1] = e
+        if e.key == nil then allKeyed = false end
+      end
+    end
+  end
+  if modeKey == "deaths" then
+    -- Feign filtering (0.2.9): observe first (tags new
+    -- feign recaps, resolves secret-first-seen entries),
+    -- then exclude tagged recaps from counts both shapes.
+    D.ObserveDeaths(cache, kept, now)
+    local counted = {}
+    for _, e in ipairs(kept) do
+      if not D.IsFeignRecap(cache, e.recap) then
+        counted[#counted + 1] = e
+      end
+    end
+    kept = counted
+    for _, e in ipairs(kept) do LearnDeath(cache, e) end
+    local resolved = {}
+    for i, e in ipairs(kept) do
+      local id = e.key == nil and cache
+        and cache.map[e.recap] or nil
+      if id then
+        resolved[i] = { key = id.key, name = id.name,
+          class = id.class,
+          isLocalPlayer = id.isLocalPlayer,
+          total = e.total, recap = e.recap,
+          recapKnown = true, src = e.src }
+      else
+        resolved[i] = e
+      end
+    end
+    local rows, maxCount =
+      D.AggregateCountRows(resolved, modeKey)
+    return rows, maxCount, true
+  end
+  if inCombat or not allKeyed then
+    local rows = {}
+    for _, e in ipairs(kept) do
+      rows[#rows + 1] = { key = nil, name = e.name,
+        class = e.class, isLocalPlayer = e.isLocalPlayer,
+        src = e.src, entries = 1, count = nil, pct = nil }
+    end
+    return rows, 0, false
+  end
+  local rows, maxCount = D.AggregateCountRows(kept, modeKey)
+  return rows, maxCount, true
+end
+
+-- Which row renders at window slot i (0.2.7). Count modes:
+-- countRows is the whole list -- aggregated rows can be far
+-- fewer than raw sources (19 deaths, 4 players), and slots
+-- past #countRows must hide, NEVER fall back to raw
+-- sources[idx]: that fallback printed duplicate
+-- "Griff Wildheart 0" rows under the real counts (Thaxtin
+-- live 2026-12-26). Non-count modes read sources directly.
+-- Returns agg (count row or nil), src (source or nil).
+function D.MeterRowAt(countRows, sources, i, scroll,
+  visibleRows)
+  if i > visibleRows then return nil, nil end
+  local idx = i + scroll
+  if countRows then
+    local agg = countRows[idx]
+    return agg, agg and agg.src or nil
+  end
+  return nil, sources and sources[idx] or nil
+end
+
+function D.ValidRoleOverride(r)
+  return r == "auto" or r == "tank" or r == "dps"
+end
+function D.NextRoleOverride(r)
+  if r == "auto" then return "tank" end
+  if r == "tank" then return "dps" end
+  return "auto"
+end
+
+-- Two meter windows (0.1.3, Thaxtin: "need two windows and
+-- transparent and resizable please"). Each window owns mode,
+-- session, position, size and shown/hidden; background opacity is
+-- shared. Pure state math here, frames in Meter.lua.
+-- Geometry (0.2.0, ForeverMeter compact shape, study addendum):
+-- ONE 18px header strip (title left, small Menu + X right, the
+-- header itself is the drag surface), bars 16 high on a 17
+-- pitch directly under it, inset 3, bottom pad 3. Defaults are
+-- the peer defaults: 260 wide, 10 rows, 191 tall. Min width
+-- fits title + Menu (44) + X (16) + gaps; min height header +
+-- 3 rows. (0.1.9 was header 52 + pitch 20 + inset 10, default
+-- 280x260 -- Thaxtin live: "still ugly... nothing like forever
+-- meter", tall empty transparent boxes.)
+D.METER_MIN_W, D.METER_MAX_W = 200, 560
+D.METER_MIN_ROWS, D.METER_MAX_ROWS = 3, 25
+D.METER_HEADER_H, D.METER_ROW_H = 18, 16
+D.METER_ROW_PITCH, D.METER_BOTTOM_PAD = 17, 3
+D.METER_ROW_INSET = 3
+D.METER_MENU_W, D.METER_RESET_W = 44, 38
+D.METER_CLOSE_W, D.METER_HEADER_BTN_H = 16, 14
+
+-- Meter reset routing (0.2.2, ForeverMeter ResetData shape,
+-- study addendum): one global call, feature-guarded.
+-- ResetAllCombatSessions takes no arguments and clears
+-- current, overall and kept past sessions alike -- there is
+-- no per-window/per-mode reset; other meters reading the
+-- same Blizzard sessions clear too. No confirm, no combat
+-- restriction (peer-true). api is passed in so the bench
+-- can route a fake; returns true when the call was made.
+function D.ResetMeter(api)
+  if type(api) == "table"
+    and type(api.ResetAllCombatSessions) == "function" then
+    api.ResetAllCombatSessions()
+    return true
+  end
+  return false
+end
+D.METER_DEFAULT_W = 260
+D.METER_DEFAULT_ROWS = 10
+-- Pre-0.2.0 geometry, only for the one-time saved-height
+-- conversion in MigrateWindows (row count preserved).
+D.METER_OLD_HEADER_H, D.METER_OLD_PITCH, D.METER_OLD_PAD = 52, 20, 8
+function D.ConvertOldMeterHeight(h)
+  if type(h) ~= "number" then return h end
+  local rows = math.floor(
+    (h - D.METER_OLD_HEADER_H - D.METER_OLD_PAD)
+    / D.METER_OLD_PITCH)
+  return D.MeterHeightForRows(rows)
+end
+
+function D.MeterHeightForRows(rows)
+  rows = math.max(D.METER_MIN_ROWS,
+    math.min(D.METER_MAX_ROWS, math.floor(rows or 0)))
+  return D.METER_HEADER_H + rows * D.METER_ROW_PITCH
+    + D.METER_BOTTOM_PAD
+end
+D.METER_MIN_H = D.MeterHeightForRows(D.METER_MIN_ROWS)
+D.METER_MAX_H = D.MeterHeightForRows(D.METER_MAX_ROWS)
+D.METER_DEFAULT_H = D.MeterHeightForRows(D.METER_DEFAULT_ROWS)
+
+-- Rows that fit a window height, clamped to the sane range.
+function D.RowsForHeight(h)
+  if type(h) ~= "number" then return D.METER_DEFAULT_ROWS end
+  local rows = math.floor(
+    (h - D.METER_HEADER_H - D.METER_BOTTOM_PAD)
+    / D.METER_ROW_PITCH)
+  return math.max(D.METER_MIN_ROWS,
+    math.min(D.METER_MAX_ROWS, rows))
+end
+
+-- Row scrolling (0.2.3, ForeverMeter scroll shape, study
+-- addendum 2026-12-26): wheel moves a per-window row offset
+-- 1 row/notch; render clamps it to max(0, total - visible).
+-- Scrollbar is house shape (Panel slim bar): shown only when
+-- rows overflow the window, hidden otherwise (Thaxtin).
+D.METER_SCROLLBAR_W = 4
+function D.ScrollMax(total, visible)
+  if type(total) ~= "number" or type(visible) ~= "number" then
+    return 0
+  end
+  return math.max(0, math.floor(total) - math.floor(visible))
+end
+function D.ClampScroll(offset, total, visible)
+  if type(offset) ~= "number" then return 0 end
+  return math.max(0,
+    math.min(D.ScrollMax(total, visible), math.floor(offset)))
+end
+-- Wheel delta: +1 up (toward rank 1), -1 down (peer sign).
+function D.ScrollWheel(offset, delta, total, visible)
+  if type(delta) ~= "number" then delta = 0 end
+  return D.ClampScroll((type(offset) == "number" and offset or 0)
+    - delta, total, visible)
+end
+-- Scrollbar model: shown only on overflow; thumb height is
+-- the visible share of the track (min 12), thumb top offset
+-- is the scrolled share of the remaining track.
+function D.ScrollbarModel(total, visible, offset, trackH)
+  local maxOff = D.ScrollMax(total, visible)
+  if maxOff == 0 or type(trackH) ~= "number" or trackH <= 0 then
+    return { shown = false, thumbH = 0, thumbY = 0 }
+  end
+  local thumbH = math.max(12, math.min(trackH,
+    trackH * visible / total))
+  local off = D.ClampScroll(offset, total, visible)
+  local thumbY = (trackH - thumbH) * off / maxOff
+  return { shown = true, thumbH = thumbH, thumbY = thumbY }
+end
+
+-- Clamp a dragged size; non-numbers fall back to the default.
+function D.ClampMeterSize(w, h)
+  if type(w) ~= "number" then w = D.METER_DEFAULT_W end
+  if type(h) ~= "number" then h = D.METER_DEFAULT_H end
+  w = math.max(D.METER_MIN_W, math.min(D.METER_MAX_W, w))
+  h = math.max(D.METER_MIN_H, math.min(D.METER_MAX_H, h))
+  return w, h
+end
+
+-- Background opacity 0..1, transparent (0) by default (0.1.3).
+function D.ClampOpacity(v)
+  if type(v) ~= "number" then return 0 end
+  return math.max(0, math.min(1, v))
+end
+
+-- Window chrome (0.1.9, ForeverMeter SkinFrame shape, study
+-- addendum 2026-12-25): the opacity setting governs the body
+-- fill ONLY. Border alpha is always 1 and the title strip
+-- always 0.9, so at 0 opacity the window is still visible and
+-- grabbable (Thaxtin live: "they made the windows completely
+-- invisible" -- border alpha followed opacity in 0.1.8).
+function D.ChromeAlphas(opacity)
+  return D.ClampOpacity(opacity), 1, 0.9
+end
+
+-- Snap/clamp (0.1.9 ForeverMeter shape, 0.2.1 extension, study
+-- addendum 2026-12-25): dropped near the other window's edge, a
+-- window anchors to it with a 2px gap and follows it; dragging
+-- the follower detaches it. FM snaps all four sides but needs
+-- the cross-axis edges within 15 too, so side-by-side drops
+-- effectively never caught (Thaxtin live: "snapping currently
+-- is only from top to bottom", "finicky"). Ours keeps the FM
+-- mechanism and widens the catch: edge within 24, alignment
+-- within 48 on either flush edge, nearest side wins, anchor
+-- seats flush. Beyond either bound = no snap, so dragging
+-- apart still detaches. Rects are { left, right, top, bottom }.
+D.SNAP_THRESHOLD = 24
+D.SNAP_ALIGN = 48
+D.SNAP_GAP = 2
+local SNAP_SIDES = { BOTTOM = true, TOP = true,
+  RIGHT = true, LEFT = true }
+function D.ValidSnapSide(side) return SNAP_SIDES[side] == true end
+
+-- Side of `other` that `rect` was dropped against, or nil.
+-- Every side is scored (edge distance + alignment distance)
+-- and the nearest wins, so corner drops go to the side the
+-- hand was closest to, never to check order.
+function D.SnapSide(rect, other, threshold, align)
+  threshold = threshold or D.SNAP_THRESHOLD
+  align = align or D.SNAP_ALIGN
+  for i = 1, 4 do
+    if type(rect[i]) ~= "number"
+      or type(other[i]) ~= "number" then
+      return nil
+    end
+  end
+  local crossH = math.min(math.abs(rect[1] - other[1]),
+    math.abs(rect[2] - other[2]))
+  local crossV = math.min(math.abs(rect[3] - other[3]),
+    math.abs(rect[4] - other[4]))
+  local candidates = {
+    { side = "BOTTOM", edge = math.abs(rect[3] - other[4]),
+      cross = crossH },
+    { side = "TOP", edge = math.abs(rect[4] - other[3]),
+      cross = crossH },
+    { side = "RIGHT", edge = math.abs(rect[1] - other[2]),
+      cross = crossV },
+    { side = "LEFT", edge = math.abs(rect[2] - other[1]),
+      cross = crossV },
+  }
+  local best, bestScore = nil, nil
+  for _, c in ipairs(candidates) do
+    if c.edge <= threshold and c.cross <= align then
+      local score = c.edge + c.cross
+      if bestScore == nil or score < bestScore then
+        best, bestScore = c.side, score
+      end
+    end
+  end
+  return best
+end
+
+-- Anchor seat for a snapped side (FM ANCHOR_POINTS shape):
+-- follower point, parent point, offsets with the 2px gap.
+-- Flush on the cross axis: TOP/BOTTOM share the left edge,
+-- LEFT/RIGHT share the top edge, wherever the drop landed
+-- inside the alignment tolerance.
+local SNAP_ANCHORS = {
+  BOTTOM = { "TOPLEFT", "BOTTOMLEFT", 0, -D.SNAP_GAP },
+  TOP = { "BOTTOMLEFT", "TOPLEFT", 0, D.SNAP_GAP },
+  RIGHT = { "TOPLEFT", "TOPRIGHT", D.SNAP_GAP, 0 },
+  LEFT = { "TOPRIGHT", "TOPLEFT", -D.SNAP_GAP, 0 },
+}
+function D.SnapAnchorPoint(side) return SNAP_ANCHORS[side] end
+
+-- A saved anchor, normalized: { to = other index, side } or
+-- nil. Self-anchors and junk sides never survive a reload.
+function D.NormalizeAnchor(saved, index)
+  if type(saved) ~= "table" then return nil end
+  local to = saved.to
+  if type(to) ~= "number" or to ~= math.floor(to)
+    or to < 1 or to > 2 or to == index
+    or not D.ValidSnapSide(saved.side) then
+    return nil
+  end
+  return { to = to, side = saved.side }
+end
+
+-- Anchor chain valid (no cycle back to the window itself)?
+function D.AnchorValid(windows, index)
+  local seen, k = {}, index
+  while windows[k] and windows[k].anchor do
+    local to = windows[k].anchor.to
+    if to == index or to == k or not windows[to]
+      or seen[to] then
+      return false
+    end
+    seen[to] = true
+    k = to
+  end
+  return windows[index] ~= nil
+    and windows[index].anchor ~= nil
+end
+
+-- Header drag-start state (0.2.0): dragging a snapped follower
+-- detaches it (peer behaviour; dragging the parent carries the
+-- follower via its frame anchor, untouched here). Returns true
+-- when an anchor was cleared. Pure; Meter.lua re-seats the
+-- frame at its current point before StartMoving.
+function D.DragDetach(state)
+  if type(state) == "table" and state.anchor ~= nil then
+    state.anchor = nil
+    return true
+  end
+  return false
+end
+
+-- Screen clamp for a dragged window: left/top (top edge, from
+-- screen bottom) pulled back so the whole window is on screen.
+-- A window bigger than the screen pins to the top-left.
+function D.ClampRectToScreen(left, top, w, h, screenW, screenH)
+  if type(left) ~= "number" then left = 0 end
+  if type(top) ~= "number" then top = screenH or h or 0 end
+  if type(screenW) == "number" and screenW > 0 then
+    left = math.max(0, math.min(left, screenW - (w or 0)))
+  end
+  if type(screenH) == "number" and screenH > 0 then
+    top = math.max(math.min(h or 0, screenH),
+      math.min(top, screenH))
+  end
+  return left, top
+end
+
+-- Manual resize size from the cursor (0.1.9, ForeverMeter
+-- FollowCursor shape: StartSizing fires no OnMouseUp on this
+-- client, so the grip follows the cursor itself). Top-left
+-- corner pinned; size clamped to meter bounds AND to the
+-- screen edges, so the grip can never pull a window off-screen.
+function D.ResizeSize(left, top, cursorX, cursorY,
+    screenW, screenH)
+  local w = (cursorX or left) - left
+  local h = top - (cursorY or top)
+  if type(screenW) == "number" and screenW > 0 then
+    w = math.min(w, screenW - left)
+  end
+  if type(screenH) == "number" and screenH > 0 then
+    h = math.min(h, top)
+  end
+  return D.ClampMeterSize(w, h)
+end
+
+-- One window's saved state, normalized. defaults supplies the
+-- John Proof first-login values for this window index.
+function D.NormalizeWindow(saved, defaults, enumTable, index)
+  saved = type(saved) == "table" and saved or {}
+  defaults = defaults or {}
+  local w, h = D.ClampMeterSize(
+    saved.w or defaults.w, saved.h or defaults.h)
+  local shown = defaults.shown ~= false
+  if saved.shown ~= nil then shown = saved.shown ~= false end
+  -- Invalid/vanished saved mode falls back to this window's
+  -- default (W2 back to Threat, not a second Damage window).
+  local mode = D.MigrateMode(defaults.mode, enumTable)
+  local savedDef = D.ModeDef(saved.mode)
+  if savedDef and (savedDef.kind == "threat" or enumTable == nil
+    or enumTable[savedDef.enum] ~= nil) then
+    mode = saved.mode
+  end
+  return {
+    mode = mode,
+    session = D.ValidSession(saved.session) and saved.session
+      or (D.ValidSession(defaults.session) and defaults.session
+        or "current"),
+    x = type(saved.x) == "number" and saved.x or defaults.x,
+    y = type(saved.y) == "number" and saved.y or defaults.y,
+    w = w, h = h,
+    shown = shown,
+    anchor = D.NormalizeAnchor(saved.anchor, index or 1),
+  }
+end
+
+-- Whole-DB window migration. Pre-0.1.3 single-window state
+-- (db.mode/session/meterX/meterY) becomes Window 1 with its
+-- mode/position; Window 2 is fresh Threat. Fresh install:
+-- Window 1 Damage, Window 2 Threat, both shown, positions
+-- nil = default side-by-side anchor in Meter.lua.
+--
+-- Identity is preserved in place (0.1.4 persistence fix):
+-- Meter.lua captures db.windows[index] once at BuildWindow
+-- and its drag/resize/session handlers write into that
+-- captured table. Returning fresh normalized tables here
+-- orphaned those captures, so position/size/session writes
+-- never reached SavedVariables (Thaxtin live report
+-- 2026-12-25). Normalizing into the SAME windows array and
+-- the SAME per-window tables keeps every captured reference
+-- pointing at the saved state. Core.DB() also migrates
+-- once per load; this in-place shape is the belt.
+function D.MigrateWindows(db, enumTable)
+  db = type(db) == "table" and db or {}
+  local saved = type(db.windows) == "table" and db.windows or nil
+  local legacy = nil
+  if not saved and (db.mode ~= nil or db.meterX ~= nil
+    or db.meterY ~= nil) then
+    legacy = {
+      mode = db.mode, session = db.session,
+      x = db.meterX, y = db.meterY, shown = true,
+    }
+  end
+  local windows = saved or {}
+  local defaults = {
+    { mode = "damage", session = "current" },
+    { mode = "threat", session = "current" },
+  }
+  -- One-time compact-layout conversion (0.2.0): saved heights
+  -- from the tall 0.1.9 geometry convert by row count so placed
+  -- windows shrink to the peer-compact shape; position, mode,
+  -- session and width are untouched. Marker-guarded so it runs
+  -- exactly once, never on heights saved by 0.2.0 itself.
+  if db.meterLayout ~= 2 then
+    if saved then
+      for index = 1, 2 do
+        local src = saved[index]
+        if type(src) == "table" and type(src.h) == "number" then
+          src.h = D.ConvertOldMeterHeight(src.h)
+        end
+      end
+    end
+    db.meterLayout = 2
+  end
+  for index = 1, 2 do
+    local source = saved and saved[index]
+      or (index == 1 and legacy or nil)
+    local normalized = D.NormalizeWindow(
+      source, defaults[index], enumTable, index)
+    local target = type(source) == "table" and source or {}
+    -- Drop stale keys, then write normalized values into the
+    -- existing table so captured references stay live.
+    for key in pairs(target) do
+      if normalized[key] == nil then target[key] = nil end
+    end
+    for key, value in pairs(normalized) do
+      target[key] = value
+    end
+    windows[index] = target
+  end
+  -- Mutual anchors (each snapped to the other) are a cycle:
+  -- one side drops to its saved absolute point.
+  for index = 1, 2 do
+    if windows[index].anchor
+      and not D.AnchorValid(windows, index) then
+      windows[index].anchor = nil
+    end
+  end
+  for key in pairs(windows) do
+    if key ~= 1 and key ~= 2 then windows[key] = nil end
+  end
+  db.windows = windows
+  return windows
+end
+
+-- /idata meter + minimap toggle-both: if either window is up,
+-- both go down; if both are down, both come up.
+function D.NextBothShown(windows)
+  for _, win in ipairs(windows or {}) do
+    if win.shown ~= false then return false end
+  end
+  return true
+end
+
+D.BuildDamageRows = D.BuildMeterRows -- 0.1.1 name, kept
