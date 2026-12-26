@@ -1643,9 +1643,9 @@ local function ToggleModeMenu(win)
       btn:Hide()
     end
   end
-  -- Columns fit (0.4.40): split down columns so the
-  -- whole menu fits the screen -- Plates/sound entries
-  -- were below the bottom edge, unreachable.
+  -- Columns fit (0.4.40; single column whenever it
+  -- fits 0.4.46): split down columns only when the
+  -- entries genuinely overflow the screen height.
   local cols, rows, menuW, menuH = D.MenuColumns(
     #model, UIParent:GetWidth(), UIParent:GetHeight())
   for i, btn in ipairs(menuBtns) do

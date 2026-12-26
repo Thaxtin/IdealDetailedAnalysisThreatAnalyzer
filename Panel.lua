@@ -33,6 +33,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.46", "The window Menu stays in one column "
+    .. "now whenever it fits your screen -- with the "
+    .. "collapsible Modes, Plates and Window sections "
+    .. "it fits, so no more split menu. It only spreads "
+    .. "into columns if every section is open and the "
+    .. "entries genuinely run taller than the screen." },
   { "0.4.45", "The window Menu sections run Modes, "
     .. "Plates, then Window now -- the combat choices "
     .. "stay together, and the window housekeeping "

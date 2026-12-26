@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.45"
+D.VERSION = "0.4.46"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1456,22 +1456,28 @@ end
 -- Menu columns (0.4.40, Thaxtin 06:21 EST: sound
 -- settings not visible in the window Menu -- the menu
 -- outgrew the screen, Plates entries below the bottom
--- edge unreachable). Split entries down columns so the
--- whole menu fits the screen height at any window
--- position; MenuPlacement flip/clamp then keeps every
--- entry on screen. Column width is the old menu width.
+-- edge unreachable; single-column rule 0.4.46, Thaxtin
+-- 06:28 EST screenshot "split still???" -- with the
+-- collapsible categories the folded menu is ~21 entries
+-- and fits, yet the old 20-row cap still split it in
+-- two). Single column whenever the entries fit the
+-- screen height; split down columns only on genuine
+-- overflow (all sections open on a short screen).
+-- MenuPlacement flip/clamp then keeps the whole menu on
+-- screen at any window position. Column width is the
+-- old menu width.
 D.MENU_COL_W = 224
 D.MENU_ROW_H = 18
 function D.MenuColumns(count, screenW, screenH)
   count = type(count) == "number" and count > 0
     and math.floor(count) or 1
-  -- Cap rows at 20 even on tall screens: a 35-entry
-  -- single column is a wall, and at UI scale the screen
-  -- height the client reports can still leave the tail
-  -- entries off the bottom from a low window.
-  local maxRows = math.min(count, 20)
+  -- Rows the screen can actually hold: menu padding
+  -- (8) plus a small screen-edge margin (8). No
+  -- artificial row cap -- if count fits, one column.
+  -- Unknown screen height never splits.
+  local maxRows = count
   if type(screenH) == "number" and screenH > 0 then
-    maxRows = math.min(maxRows, math.max(1,
+    maxRows = math.min(count, math.max(1,
       math.floor((screenH - 16) / D.MENU_ROW_H)))
   end
   local cols = math.ceil(count / maxRows)
