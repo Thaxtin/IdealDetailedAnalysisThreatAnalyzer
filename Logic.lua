@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.52"
+D.VERSION = "0.4.53"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -52,7 +52,7 @@ function D.IconState(band, opts)
 end
 
 -- Warning sounds (0.4.38, Thaxtin 06:08 EST): two sounds,
--- yellow light ping / red raid warning by default, OFF by
+-- yellow Auction Bell / red Alarm Bell by default, OFF by
 -- default, each customizable in Settings with preview.
 -- In-game SOUNDKIT ids only (Forever peer-proven: IRS shipped
 -- PlaySound(8959,"Master") raid warning; Forever API sheet
@@ -69,15 +69,19 @@ end
 -- replaced by Alarm Bell (ALARM_CLOCK_WARNING_2 12867,
 -- strong tier on the IRS list, ID verified strong).
 -- Saved bossWarning picks migrate to alarmBell.
+-- 0.4.53 (Thaxtin 06:45 EST): Auction Bell is the
+-- yellow default, Alarm Bell the red default, and the
+-- two bells sit at the top of the list. Saved explicit
+-- choices kept; junk normalizes to the new defaults.
 D.WARNING_SOUNDS = {
-  { key = "lightPing", label = "Light Ping",
-    kit = "READY_CHECK", id = 8960 },
   { key = "auctionBell", label = "Auction Bell",
     kit = "AUCTION_WINDOW_OPEN", id = 5274 },
-  { key = "queueHorn", label = "Queue Horn",
-    kit = "PVP_THROUGH_QUEUE", id = 8459 },
   { key = "alarmBell", label = "Alarm Bell",
     kit = "ALARM_CLOCK_WARNING_2", id = 12867 },
+  { key = "lightPing", label = "Light Ping",
+    kit = "READY_CHECK", id = 8960 },
+  { key = "queueHorn", label = "Queue Horn",
+    kit = "PVP_THROUGH_QUEUE", id = 8459 },
   { key = "raidWarning", label = "Raid Warning",
     kit = "RAID_WARNING", id = 8959 },
   { key = "alarmClock", label = "Alarm Clock",
@@ -105,10 +109,10 @@ function D.NormalizeWarningSounds(db)
     db.warningSounds = false
   end
   if not D.WarningSoundDef(db.warningSoundYellow) then
-    db.warningSoundYellow = "lightPing"
+    db.warningSoundYellow = "auctionBell"
   end
   if not D.WarningSoundDef(db.warningSoundRed) then
-    db.warningSoundRed = "raidWarning"
+    db.warningSoundRed = "alarmBell"
   end
   return db
 end
@@ -1699,8 +1703,8 @@ function D.FreshDB()
     plateEmblem = true, plateHolder = true,
     platePct = true,
     warningSounds = false,
-    warningSoundYellow = "lightPing",
-    warningSoundRed = "raidWarning",
+    warningSoundYellow = "auctionBell",
+    warningSoundRed = "alarmBell",
     menuSections = { modes = true, plates = false,
       window = false },
     plateDefaults0410 = true,

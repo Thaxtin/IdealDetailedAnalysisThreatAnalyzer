@@ -34,6 +34,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.53", "Auction Bell is the yellow warning "
+    .. "sound by default now, and Alarm Bell the red "
+    .. "-- the two bells also sit at the top of the "
+    .. "sound list in Settings. Still off by default, "
+    .. "and a sound you picked yourself stays picked." },
   { "0.4.52", "Boss Warning is out of the warning "
     .. "sound choices -- too useless to warn with. "
     .. "Alarm Bell takes its place in Settings under "
