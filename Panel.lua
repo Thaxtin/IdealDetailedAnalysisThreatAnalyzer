@@ -32,6 +32,15 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.37", "Loot Rolls joins the Menu as a "
+    .. "thirteenth window mode, and Duplicate Window "
+    .. "now goes to thirteen. Pick Loot Rolls and the "
+    .. "window logs this session's group loot newest "
+    .. "first: the item, who picked Need, Greed or "
+    .. "Pass and what they rolled, and who won -- your "
+    .. "rows in gold, the winner marked. Scroll for "
+    .. "older drops. Reset clears the log with the "
+    .. "meters." },
   { "0.4.36", "One way into a meter window's menu "
     .. "now: the Menu button in its header. The "
     .. "right-click duplicate on the window itself is "
@@ -86,7 +95,7 @@ local WHATS_NEW = {
   { "0.4.28", "The Titan Panel text shows your role "
     .. "now -- IDATA: DPS, Tank or Healer, with Auto "
     .. "resolved for you -- instead of listing every "
-    .. "window's mode, which turned messy at twelve "
+    .. "window's mode, which turned messy at thirteen "
     .. "windows. The window list still lives in the "
     .. "tooltip, one hover away." },
   { "0.4.27", "The crossed swords in the RESET "
@@ -248,7 +257,7 @@ local WHATS_NEW = {
   { "0.3.1", "One meter window to start now, and as many "
     .. "as you want: pick Duplicate Window in any window's "
     .. "Menu and a copy appears beside it, same mode and "
-    .. "size -- set it to whatever you like, up to twelve "
+    .. "size -- set it to whatever you like, up to thirteen "
     .. "windows, one per mode. The X removes a window; the "
     .. "last window's X just hides it, and Settings ticks "
     .. "bring any window back. Windows you already placed "
@@ -854,21 +863,21 @@ local function BuildPanel()
     .. "aggro is bad.")
 
   SectionHead(settings, "METER", -178)
-  -- One tick per window, up to twelve in three columns: the
+  -- One tick per window, up to thirteen in four columns: the
   -- John Proof way back for a hidden window. Mode named so
   -- the ticks read true; unused ticks hide (RefreshPanel).
   for i = 1, D.MAX_WINDOWS do
-    local col = (i - 1) % 3
-    local row = math.floor((i - 1) / 3)
+    local col = (i - 1) % 4
+    local row = math.floor((i - 1) / 4)
     local check = CreateFrame("CheckButton", nil, settings,
       "UICheckButtonTemplate")
     check:SetPoint("TOPLEFT", settings, "TOPLEFT",
-      24 + col * 168, -196 - row * 20)
+      24 + col * 126, -196 - row * 20)
     local label = settings:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
     label:SetPoint("LEFT", check, "RIGHT", 4, 0)
     label:SetTextColor(0.92, 0.90, 0.84)
-    label:SetWidth(118)
+    label:SetWidth(84)
     label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
     label:SetText(i .. ".")

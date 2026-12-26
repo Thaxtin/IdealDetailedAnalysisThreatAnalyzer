@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.36 (Menu button sole window menu).
+-- Build 0.4.37 (Loot Rolls thirteenth mode).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -14,7 +14,7 @@ function D.Readable(v)
   return v ~= nil and not IsSecret(v) and CanAccess(v)
 end
 
--- SavedVariables: meter windows, one to twelve
+-- SavedVariables: meter windows, one to thirteen
 -- (mode/session/position/size/shown/anchor each), shared
 -- background opacity, minimap tick
 -- (+angle), role override. Nothing else (POC scope).
@@ -89,7 +89,7 @@ function D.DB()
     db.autoResetDefault0411 = true
   end
   -- Window migration: fresh/legacy starts with one window;
-  -- existing saved windows (any count to twelve) normalized
+  -- existing saved windows (any count to thirteen) normalized
   -- in place (mode enum-checked, size clamped, identity kept).
   db.windows = D.MigrateWindows(db,
     Enum and Enum.DamageMeterType or nil)

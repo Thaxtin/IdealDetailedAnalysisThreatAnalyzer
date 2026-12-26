@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) meter leg:
--- duplicate windows up to twelve (0.3.1; fresh install one),
+-- duplicate windows up to thirteen (0.3.1; fresh install one),
 -- transparent and resizable (0.1.3, Thaxtin), every
 -- mode Blizzard offers plus Threat (0.1.2), Current / Overall
 -- sessions per window. Blizzard modes from C_DamageMeter (server
@@ -862,6 +862,162 @@ local function RenderThreat(win)
   UpdateScrollbar(win)
 end
 
+
+-- Loot Rolls session log (0.4.37): C_LootHistory is the
+-- peer-proven structured source (ClearLoot/Platyplus/
+-- Better Loot Rolls); events only set dirty, render reads
+-- fresh. Session-only: drops already in history at login
+-- are baselined out, Reset re-baselines (log clears with
+-- the meters, Auto-Reset in Instance included).
+local lootBaseline = nil -- set of "encounter:key" seen
+local function LootDropKey(encounterID, drop)
+  if D.Readable(encounterID)
+    and type(drop) == "table"
+    and D.Readable(drop.lootListKey) then
+    return tostring(encounterID) .. ":"
+      .. tostring(drop.lootListKey)
+  end
+  return nil
+end
+local function SanitizeRoll(r)
+  if type(r) ~= "table" then return nil end
+  local out = {}
+  if D.Readable(r.playerName) then
+    out.name = r.playerName
+  elseif r.playerName ~= nil then
+    out.blindName = r.playerName -- blind sink only
+  end
+  if D.Readable(r.playerClass) then
+    out.class = r.playerClass
+  end
+  if D.Readable(r.state) then out.state = r.state end
+  if D.Readable(r.roll) and type(r.roll) == "number" then
+    out.roll = r.roll
+  end
+  out.isSelf = D.Readable(r.isSelf) and r.isSelf == true
+  out.isWinner = D.Readable(r.isWinner)
+    and r.isWinner == true
+  return out
+end
+local function CollectLootDrops()
+  local drops, keys = {}, {}
+  if not (C_LootHistory
+    and C_LootHistory.GetAllEncounterInfos) then
+    return drops, keys
+  end
+  local ok, infos = pcall(
+    C_LootHistory.GetAllEncounterInfos)
+  if not ok or type(infos) ~= "table" then
+    return drops, keys
+  end
+  for _, info in ipairs(infos) do
+    if type(info) == "table" then
+      local encID = D.Readable(info.encounterID)
+        and info.encounterID or nil
+      local encDrops = type(info.drops) == "table"
+        and info.drops or nil
+      if not encDrops and encID ~= nil
+        and C_LootHistory.GetSortedDropsForEncounter then
+        local ok2, got = pcall(
+          C_LootHistory.GetSortedDropsForEncounter, encID)
+        if ok2 and type(got) == "table" then
+          encDrops = got
+        end
+      end
+      for _, drop in ipairs(encDrops or {}) do
+        if type(drop) == "table" then
+          local key = LootDropKey(encID, drop)
+          if key then keys[key] = true end
+          if not (key and lootBaseline
+            and lootBaseline[key]) then
+            local clean = { rollInfos = {} }
+            if D.Readable(drop.itemHyperlink) then
+              clean.itemName = drop.itemHyperlink
+                :match("%[(.-)%]") or drop.itemHyperlink
+            elseif drop.itemHyperlink ~= nil then
+              clean.blindItemName = drop.itemHyperlink
+            end
+            if D.Readable(drop.startTime)
+              and type(drop.startTime) == "number" then
+              clean.startTime = drop.startTime
+            end
+            clean.allPassed = D.Readable(drop.allPassed)
+              and drop.allPassed == true
+            clean.winner = SanitizeRoll(drop.winner)
+            if type(drop.rollInfos) == "table" then
+              for _, r in ipairs(drop.rollInfos) do
+                local sr = SanitizeRoll(r)
+                if sr then
+                  clean.rollInfos[#clean.rollInfos + 1] = sr
+                end
+              end
+            end
+            drops[#drops + 1] = clean
+          end
+        end
+      end
+    end
+  end
+  return drops, keys
+end
+local function BaselineLootLog()
+  local _, keys = CollectLootDrops()
+  lootBaseline = keys
+end
+local function RenderLoot(win)
+  win.titleText:SetText(win.index .. ". Loot Rolls")
+  local rows = D.BuildLootRows(CollectLootDrops())
+  win.totalRows = #rows
+  win.scroll = D.ClampScroll(win.scroll, win.totalRows,
+    win.visibleRows)
+  for i, r in ipairs(win.rows) do
+    local idx = i + win.scroll
+    local row = i <= win.visibleRows and rows[idx] or nil
+    if not row then
+      r.frame:Hide()
+    else
+      r.frame:Show()
+      r.bar:SetMinMaxValues(0, 100)
+      r.bar:SetValue(row.fill or 0)
+      if row.header then
+        r.bar:SetStatusBarColor(0.45, 0.32, 0.10)
+        PaintIcon(r, nil, false)
+        r.name:SetTextColor(1, 0.85, 0.25)
+      else
+        local cr, cg, cb = ClassColour(row.class)
+        r.bar:SetStatusBarColor(cr * 0.85, cg * 0.85,
+          cb * 0.85)
+        PaintIcon(r, row.class, false)
+        if row.own then
+          r.name:SetTextColor(1, 0.85, 0.25)
+        elseif row.winner then
+          r.name:SetTextColor(0.45, 1, 0.45)
+        else
+          r.name:SetTextColor(1, 1, 1)
+        end
+      end
+      if row.own or row.winner then
+        r.edge:Show()
+      else
+        r.edge:Hide()
+      end
+      local prefix = row.header and "" or "  "
+      if row.name ~= nil then
+        r.name:SetText(prefix .. row.name)
+      elseif row.blindName ~= nil then
+        if not pcall(r.name.SetFormattedText, r.name,
+          "%s%s", prefix, row.blindName) then
+          r.name:SetText(prefix)
+        end
+      else
+        r.name:SetText(prefix)
+      end
+      r.value:SetText(row.value or "")
+    end
+  end
+  UpdateScrollbar(win)
+end
+
 local function RenderTest(win, def)
   win.titleText:SetText(win.index
     .. ". " .. def.label .. " (Test)")
@@ -893,7 +1049,9 @@ local function RenderTest(win, def)
         r.edge:Hide()
       end
       r.name:SetText(string.format("%d. %s", idx, row.name))
-      if def.kind == "threat" then
+      if def.kind == "loot" then
+        r.value:SetText(row.value or "")
+      elseif def.kind == "threat" then
         r.value:SetText(string.format("%.0f%%", row.value))
       elseif def.kind == "count" then
         r.value:SetText(row.value .. "  "
@@ -922,6 +1080,8 @@ local function Render(win)
     pcall(RenderTest, win, def)
   elseif def.kind == "threat" then
     pcall(RenderThreat, win)
+  elseif def.kind == "loot" then
+    pcall(RenderLoot, win)
   else
     pcall(RenderBlizzard, win, def)
   end
@@ -940,6 +1100,7 @@ function D.ResetMeterData()
   if testDisplay then return end -- sample judging, no wipe
   for _, win in ipairs(windows) do win.scroll = 0 end
   D.ClearDeathCache(deathCache)
+  BaselineLootLog() -- loot log clears with the meters
   D.ResetMeter(C_DamageMeter)
   dirty = true
   RenderAll()
@@ -1134,7 +1295,7 @@ function D.MeterWindowCount()
 end
 
 -- Duplicate Window (0.3.1): copy state in Logic, build the
--- new frame, cap twelve. Placement (0.4.22): auto-clamped
+-- new frame, cap thirteen. Placement (0.4.22): auto-clamped
 -- snapped beside the source/existing windows in a free
 -- spot -- never stacked on the pile (Thaxtin live: five
 -- duplicates in one stack) -- centre only when no adjacent
@@ -1959,9 +2120,19 @@ function D.InitMeter()
   reg("UNIT_SPELLCAST_SUCCEEDED")
   reg("ENCOUNTER_START")
   reg("GROUP_ROSTER_UPDATE")
+  -- Loot Rolls (0.4.37): peer event set; unknown names
+  -- pcall-refused, CHAT_MSG_LOOT is the backup refresh.
+  reg("START_LOOT_ROLL")
+  reg("CANCEL_LOOT_ROLL")
+  reg("LOOT_HISTORY_ROLL_CHANGED")
+  reg("LOOT_HISTORY_ROLL_COMPLETE")
+  reg("LOOT_ROLLS_COMPLETE")
+  reg("LOOT_HISTORY_ENCOUNTER_ADDED")
+  reg("CHAT_MSG_LOOT")
   -- Seed historical Deaths recaps before any feign mark
   -- can exist: already-counted entries stay counted.
   pcall(ScanDeaths)
+  BaselineLootLog() -- session log starts empty at login
   ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
     dirty = true
     if event == "PLAYER_REGEN_ENABLED"

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.36"
+D.VERSION = "0.4.37"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -233,7 +233,7 @@ end
 -- section + 0.1.6 addendum: FM PerSecond, EUI AmountPerSecond).
 -- So dps/hps feature-detect on DamageDone/HealingDone; saved
 -- mode keys unchanged.
--- kind: "total" | "perSecond" | "count" | "threat" (value rendering).
+-- kind: "total" | "perSecond" | "count" | "threat" | "loot".
 D.MODES = {
   { key = "damage", label = "Damage", enum = "DamageDone",
     kind = "total" },
@@ -260,6 +260,10 @@ D.MODES = {
   { key = "enemyDamageTaken", label = "Enemy Damage Taken",
     short = "Enemy Damage",
     enum = "EnemyDamageTaken", kind = "total" },
+  -- Loot Rolls (0.4.37, Thaxtin): thirteenth mode/window,
+  -- session log from C_LootHistory (peer route), no enum.
+  { key = "lootRolls", label = "Loot Rolls", enum = nil,
+    kind = "loot" },
 }
 local MODE_BY_KEY = {}
 for _, def in ipairs(D.MODES) do MODE_BY_KEY[def.key] = def end
@@ -271,6 +275,7 @@ function D.ModeLabel(mode)
   return def and def.label or "Damage"
 end
 function D.IsThreatMode(mode) return mode == "threat" end
+function D.IsLootMode(mode) return mode == "lootRolls" end
 -- Short label for the meter button; full label in title + menu.
 function D.ModeShortLabel(mode)
   local def = MODE_BY_KEY[mode]
@@ -285,7 +290,8 @@ end
 function D.AvailableModes(enumTable)
   local out = {}
   for _, def in ipairs(D.MODES) do
-    if def.kind == "threat" or enumTable == nil
+    if def.kind == "threat" or def.kind == "loot"
+      or enumTable == nil
       or enumTable[def.enum] ~= nil then
       out[#out + 1] = def
     end
@@ -299,7 +305,8 @@ end
 function D.MigrateMode(saved, enumTable)
   local def = MODE_BY_KEY[saved]
   if not def then return "damage" end
-  if def.kind ~= "threat" and enumTable ~= nil
+  if def.kind ~= "threat" and def.kind ~= "loot"
+    and enumTable ~= nil
     and enumTable[def.enum] == nil then
     return "damage"
   end
@@ -336,6 +343,7 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   end
   out[#out + 1] = { kind = "header", label = "Session" }
   local threat = state.mode == "threat"
+    or state.mode == "lootRolls"
   for _, sess in ipairs({ "current", "overall" }) do
     out[#out + 1] = { kind = "session", key = sess,
       label = sess == "current" and "Current fight" or "Overall",
@@ -766,7 +774,7 @@ function D.NextRoleOverride(r)
 end
 
 -- Meter windows (0.1.3 two windows; 0.3.1 duplicate up to
--- twelve, Thaxtin: one per mode). Fresh install starts with
+-- thirteen, Thaxtin: one per mode). Fresh install starts with
 -- ONE window; Duplicate Window in the Menu adds more. Each
 -- window owns mode,
 -- session, position, size and shown/hidden; background opacity is
@@ -785,7 +793,7 @@ end
 -- 3 rows. (0.1.9 was header 52 + pitch 20 + inset 10, default
 -- 280x260 -- Thaxtin live: "still ugly... nothing like forever
 -- meter", tall empty transparent boxes.)
-D.MAX_WINDOWS = 12
+D.MAX_WINDOWS = 13
 D.METER_MIN_W, D.METER_MAX_W = 200, 560
 D.METER_MIN_ROWS, D.METER_MAX_ROWS = 3, 25
 D.METER_HEADER_H, D.METER_ROW_H = 18, 16
@@ -1330,7 +1338,8 @@ function D.NormalizeWindow(saved, defaults, enumTable,
   -- default (W2 back to Threat, not a second Damage window).
   local mode = D.MigrateMode(defaults.mode, enumTable)
   local savedDef = D.ModeDef(saved.mode)
-  if savedDef and (savedDef.kind == "threat" or enumTable == nil
+  if savedDef and (savedDef.kind == "threat"
+    or savedDef.kind == "loot" or enumTable == nil
     or enumTable[savedDef.enum] ~= nil) then
     mode = saved.mode
   end
@@ -1351,7 +1360,7 @@ end
 
 -- Whole-DB window migration. Fresh install and pre-0.1.3
 -- single-window state start with ONE window (0.3.1);
--- Duplicate Window adds up to twelve. Existing saved setups
+-- Duplicate Window adds up to thirteen. Existing saved setups
 -- (Thaxtin's two, or any N up to the cap) carry over exactly:
 -- same count, modes, positions, sizes, shown, anchors.
 --
@@ -1625,6 +1634,106 @@ function D.WindowVisible(state, inCombat, inGroup,
   return true
 end
 
+-- Loot Rolls (0.4.37): combined session log, Thaxtin
+-- confirmed one mode (not Need/Greed split), cap 13.
+-- C_LootHistory state enum (Forever API): NeedMainSpec 0,
+-- NeedOffSpec 1, Transmog 2, Greed 3, NoRoll 4, Pass 5.
+-- Sanitized drops only reach here: readable fields plain,
+-- secret names carried as blindName/blindItemName untouched
+-- for engine sinks, never compared or concatenated.
+D.LOOT_LOG_MAX = 50
+function D.LootStateLabel(state)
+  if state == 0 or state == 1 then return "Need" end
+  if state == 2 then return "Transmog" end
+  if state == 3 then return "Greed" end
+  if state == 5 then return "Pass" end
+  return "Waiting"
+end
+local function LootStateRank(state)
+  if state == 0 or state == 1 then return 1 end
+  if state == 2 then return 2 end
+  if state == 3 then return 3 end
+  if state == 4 then return 4 end
+  if state == 5 then return 5 end
+  return 6
+end
+local function LootRollValue(r)
+  local label = D.LootStateLabel(r.state)
+  if type(r.roll) == "number" then
+    label = label .. " " .. math.floor(r.roll)
+  end
+  if r.isWinner then label = label .. " *" end
+  return label
+end
+function D.BuildLootRows(drops)
+  local rows = {}
+  if type(drops) ~= "table" then return rows end
+  local sorted = {}
+  for _, d in ipairs(drops) do
+    if type(d) == "table" then sorted[#sorted + 1] = d end
+  end
+  table.sort(sorted, function(a, b)
+    return (a.startTime or 0) > (b.startTime or 0)
+  end)
+  for _, drop in ipairs(sorted) do
+    if #rows >= D.LOOT_LOG_MAX then break end
+    local header = { header = true, fill = 100,
+      name = drop.itemName, blindName = drop.blindItemName }
+    local winner = type(drop.winner) == "table"
+      and drop.winner or nil
+    if winner then
+      header.winner = true
+      header.own = winner.isSelf == true
+      if winner.name then
+        header.value = "Won: " .. winner.name .. " "
+          .. D.LootStateLabel(winner.state)
+        if type(winner.roll) == "number" then
+          header.value = header.value .. " "
+            .. math.floor(winner.roll)
+        end
+      else
+        header.value = "Won: "
+          .. D.LootStateLabel(winner.state)
+        if type(winner.roll) == "number" then
+          header.value = header.value .. " "
+            .. math.floor(winner.roll)
+        end
+      end
+    elseif drop.allPassed then
+      header.value = "All passed"
+    else
+      header.value = "Rolling..."
+    end
+    rows[#rows + 1] = header
+    local rolls = {}
+    if type(drop.rollInfos) == "table" then
+      for _, r in ipairs(drop.rollInfos) do
+        if type(r) == "table" then rolls[#rolls + 1] = r end
+      end
+    end
+    table.sort(rolls, function(a, b)
+      local ra, rb = LootStateRank(a.state),
+        LootStateRank(b.state)
+      if ra ~= rb then return ra < rb end
+      local va = type(a.roll) == "number" and a.roll or -1
+      local vb = type(b.roll) == "number" and b.roll or -1
+      if va ~= vb then return va > vb end
+      return (a.name or "") < (b.name or "")
+    end)
+    for _, r in ipairs(rolls) do
+      if #rows >= D.LOOT_LOG_MAX then break end
+      rows[#rows + 1] = {
+        name = r.name, blindName = r.blindName,
+        class = r.class, own = r.isSelf == true,
+        winner = r.isWinner == true,
+        value = LootRollValue(r),
+        fill = type(r.roll) == "number" and r.roll or 0,
+      }
+    end
+  end
+  return rows
+end
+
 -- Test Display sample rows (0.4.16, Thaxtin: "test
 -- display in settings panel for all windows", "one tick
 -- box"): pure fake data so appearance can be judged
@@ -1645,6 +1754,28 @@ local TEST_SAMPLE = {
 }
 function D.TestDisplayRows(modeKey)
   local def = D.ModeDef(modeKey) or D.ModeDef("damage")
+  if def.kind == "loot" then
+    return D.BuildLootRows({
+      { itemName = "[Sample Blade]", startTime = 2,
+        winner = { name = "You (Sample)", state = 0,
+          roll = 87, isSelf = true },
+        rollInfos = {
+          { name = "You (Sample)", class = "WARLOCK",
+            state = 0, roll = 87, isSelf = true,
+            isWinner = true },
+          { name = "Sample Warrior", class = "WARRIOR",
+            state = 0, roll = 42 },
+          { name = "Sample Priest", class = "PRIEST",
+            state = 5 },
+        } },
+      { itemName = "[Sample Cloak]", startTime = 1,
+        allPassed = true,
+        rollInfos = {
+          { name = "Sample Mage", class = "MAGE",
+            state = 5 },
+        } },
+    })
+  end
   local rows, totalW = {}, 0
   for _, e in ipairs(TEST_SAMPLE) do totalW = totalW + e.w end
   for i, e in ipairs(TEST_SAMPLE) do

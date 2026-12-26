@@ -185,7 +185,7 @@ local function FixTitanRegistry()
 end
 
 -- Bar text is the resolved role (Auto resolved through
--- the same ladder the emblem uses); the twelve-window
+-- the same ladder the emblem uses); the thirteen-window
 -- mode list stays in the tooltip where it fits.
 local function BarText()
   local role = D.PlayerRole and D.PlayerRole()
