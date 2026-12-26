@@ -30,6 +30,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.5", "Fixed a crash clicking Crossed Swords "
+    .. "Emblem (and the other plate ticks) in the Menu, "
+    .. "which left the menu stuck open. The menu also "
+    .. "closes on an outside click or Esc now. Crossed "
+    .. "Swords Emblem is the warning swords over an "
+    .. "enemy nameplate: untick to hide them." },
   { "0.4.4", "The crossed-swords button icon is "
     .. "smaller and centred, with the whole swords -- "
     .. "tips, hilts and grips -- inside the rim." },

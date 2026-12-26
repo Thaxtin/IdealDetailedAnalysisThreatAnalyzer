@@ -11,12 +11,25 @@
 local D = IDATA
 local windows = {} -- window objects, parallel to db.windows
 local BuildWindow, ScreenSize -- forward declarations
+-- RenderAll/PositionWindows are called by handlers defined
+-- above their bodies; without these declarations those calls
+-- resolve to nil globals (0.4.5 live: Crossed Swords tick
+-- errored in D.ApplyAppearance, menu stuck open).
+local RenderAll, PositionWindows
 local frameSerial = 0 -- unique frame names across remove/add
-local modeMenu, menuBtns, menuOwner
+local modeMenu, menuBtns, menuOwner, menuCatcher
 local dirty = true
 -- Death identity cache (0.2.8): session-only, cleared on
 -- Reset; see Logic.lua CountRows.
 local deathCache = D.NewDeathCache()
+
+-- One hide path for the mode menu: menu + outside-click
+-- catcher always go together, owner cleared.
+local function HideModeMenu()
+  if modeMenu then modeMenu:Hide() end
+  if menuCatcher then menuCatcher:Hide() end
+  menuOwner = nil
+end
 
 -- Persistence belt (0.1.4): handlers capture a window's state
 -- table at build time. Core.DB() now migrates once and
@@ -729,7 +742,7 @@ local function Render(win)
     pcall(RenderBlizzard, win, def)
   end
 end
-local function RenderAll()
+RenderAll = function()
   for _, win in ipairs(windows) do Render(win) end
 end
 
@@ -768,7 +781,7 @@ function D.ApplyWindowVisibility()
     else
       win.frame:Hide()
       if modeMenu and menuOwner == win then
-        modeMenu:Hide()
+        HideModeMenu()
       end
     end
   end
@@ -843,7 +856,7 @@ function D.RemoveMeterWindow(index)
     D.SetMeterWindowShown(index, false)
     return true
   end
-  if modeMenu and menuOwner == win then modeMenu:Hide() end
+  if modeMenu and menuOwner == win then HideModeMenu() end
   if not D.RemoveWindow(D.DB().windows, index) then
     return false
   end
@@ -901,6 +914,29 @@ local function BuildModeMenu()
   modeMenu:SetBackdropColor(0, 0, 0, 0.95)
   modeMenu:SetBackdropBorderColor(0.85, 0.65, 0.25, 1)
   modeMenu:EnableMouse(true)
+  -- Outside click closes (dropdown peer shape): catcher
+  -- under the menu eats the first click elsewhere.
+  menuCatcher = CreateFrame("Frame", nil, UIParent)
+  menuCatcher:SetAllPoints(UIParent)
+  menuCatcher:SetFrameStrata("DIALOG")
+  menuCatcher:EnableMouse(true)
+  menuCatcher:SetScript("OnMouseDown", HideModeMenu)
+  menuCatcher:Hide()
+  modeMenu:SetFrameLevel(menuCatcher:GetFrameLevel() + 10)
+  -- Esc closes too.
+  if UISpecialFrames then
+    local listed = false
+    for _, name in ipairs(UISpecialFrames) do
+      if name == "IDATAModeMenu" then listed = true end
+    end
+    if not listed then
+      UISpecialFrames[#UISpecialFrames + 1] = "IDATAModeMenu"
+    end
+  end
+  modeMenu:SetScript("OnHide", function()
+    if menuCatcher then menuCatcher:Hide() end
+    menuOwner = nil
+  end)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
   for i = 1, #D.MODES + 20 do
@@ -919,13 +955,13 @@ local function BuildModeMenu()
     btn:SetHighlightTexture(hi)
     menuBtns[i] = btn
   end
-  modeMenu:Hide()
+  HideModeMenu()
 end
 
 local function ToggleModeMenu(win)
   if not modeMenu then BuildModeMenu() end
   if modeMenu:IsShown() and menuOwner == win then
-    modeMenu:Hide()
+    HideModeMenu()
     return
   end
   menuOwner = win
@@ -963,13 +999,14 @@ local function ToggleModeMenu(win)
           btn.label:SetTextColor(0.92, 0.90, 0.84) -- cream
         end
         btn:SetScript("OnClick", function()
+         local ok, err = pcall(function()
           if not entry.enabled then return end
           if entry.kind == "duplicate" then
-            modeMenu:Hide()
+            HideModeMenu()
             D.DuplicateMeterWindow(win.index)
             return
           elseif entry.kind == "sizeAll" then
-            modeMenu:Hide()
+            HideModeMenu()
             D.SizeAllMeterWindows(win.index)
             return
           elseif entry.kind == "includePets" then
@@ -1007,7 +1044,7 @@ local function ToggleModeMenu(win)
             if win.frame:IsShown() then
               ToggleModeMenu(win) ToggleModeMenu(win)
             else
-              modeMenu:Hide()
+              HideModeMenu()
             end
             return
           end
@@ -1020,9 +1057,11 @@ local function ToggleModeMenu(win)
           win.scroll = 0 -- peer shape: change resets scroll
           if D.RefreshBroker then D.RefreshBroker() end
           if D.RefreshPanel then D.RefreshPanel() end
-          modeMenu:Hide()
+          HideModeMenu()
           dirty = true
           Render(win)
+         end)
+         if not ok then HideModeMenu() error(err, 0) end
         end)
       end
     else
@@ -1032,6 +1071,7 @@ local function ToggleModeMenu(win)
   modeMenu:SetSize(224, 8 + #model * 18)
   modeMenu:ClearAllPoints()
   modeMenu:SetPoint("TOPRIGHT", win.menuBtn, "BOTTOMRIGHT", 0, -2)
+  menuCatcher:Show()
   modeMenu:Show()
 end
 
@@ -1067,7 +1107,7 @@ local function PositionWindow(win)
       40 + step * 24, -40 - step * 24)
   end
 end
-local function PositionWindows()
+PositionWindows = function()
   for _, win in ipairs(windows) do PositionWindow(win) end
 end
 
