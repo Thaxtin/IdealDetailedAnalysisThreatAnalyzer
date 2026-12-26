@@ -175,13 +175,7 @@ function D.InitBroker()
   local ok, ldb = pcall(libStub, "LibDataBroker-1.1", true)
   if not ok or not ldb then return end
   EnsureIdealCategory()
-  if ldb.GetDataObjectByName
-    and ldb.GetDataObjectByName(NAME) then
-    feedObject = ldb.GetDataObjectByName(NAME)
-    D.RefreshBroker()
-    return
-  end
-  feedObject = ldb:NewDataObject(NAME, {
+  feedObject = D.RegisterBrokerFeed(ldb, NAME, {
     type = "data source",
     category = "Ideal",
     tocname = D.ADDON_FOLDER,
@@ -213,6 +207,8 @@ function D.InitBroker()
       end
     end,
   })
+  if not feedObject then return end
+  D.RefreshBroker()
   -- Titan registers its plugin after login; patch then,
   -- with settle retries (peer shape).
   local ev = CreateFrame("Frame")

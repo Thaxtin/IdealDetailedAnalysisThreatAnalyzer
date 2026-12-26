@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.1"
+D.VERSION = "0.4.2"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1419,6 +1419,26 @@ function D.BrokerMenuModel(windows, opts)
       selected = win.shown ~= false, enabled = true }
   end
   return out
+end
+
+-- Safe LDB registration (0.4.2): colon calls only --
+-- a dot call passes the name as self and the library
+-- indexes a string's nil proxystorage (live error
+-- 2026-12-26). Both calls pcall-guarded (IMAGE peer
+-- shape); any failure returns nil, never errors.
+function D.RegisterBrokerFeed(ldb, name, attrs)
+  if type(ldb) ~= "table" then return nil end
+  if type(ldb.GetDataObjectByName) == "function" then
+    local ok, existing = pcall(
+      ldb.GetDataObjectByName, ldb, name)
+    if ok and existing then return existing end
+  end
+  if type(ldb.NewDataObject) ~= "function" then
+    return nil
+  end
+  local ok, obj = pcall(ldb.NewDataObject, ldb, name, attrs)
+  if ok then return obj end
+  return nil
 end
 
 D.BuildDamageRows = D.BuildMeterRows -- 0.1.1 name, kept

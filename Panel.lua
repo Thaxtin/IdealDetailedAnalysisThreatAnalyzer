@@ -30,6 +30,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.2", "Fixed a load error in the Titan button "
+    .. "registration. The feed now registers safely and "
+    .. "stays silent if no broker bar is present. The "
+    .. "crossed-swords button icon is re-cut larger and "
+    .. "round so it fills the minimap button centred." },
   { "0.4.1", "The minimap and Titan buttons wear our "
     .. "own crossed swords now -- silver blades, gold "
     .. "hilts on crimson, matching the plate emblem -- "
