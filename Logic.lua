@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.44"
+D.VERSION = "0.4.45"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -424,8 +424,10 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- Menu categories (0.4.42, Thaxtin 06:23 EST:
 -- "categorize menu with windows, plates, modes with a
 -- collapse"): the window Menu is three collapsible
--- sections -- Modes (modes + session), Window (window
--- actions/ticks), Plates (plate ticks, sounds) --
+-- sections -- Modes (modes + session), Plates (plate
+-- ticks, sounds), then Window (window actions/ticks),
+-- so the combat sections stay together (0.4.45,
+-- Thaxtin 06:27 EST: "modes plates then window") --
 -- under Settings and Role (0.4.43: Role on very top,
 -- above Modes, Thaxtin 06:24 EST). Open/closed is SAVED
 -- (db.menuSections), so the menu reopens the way it was
@@ -435,8 +437,8 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- entry is ever silently hidden by missing state.
 D.MENU_SECTIONS = {
   { key = "modes", label = "Modes", defaultOpen = true },
-  { key = "window", label = "Window", defaultOpen = false },
   { key = "plates", label = "Plates", defaultOpen = false },
+  { key = "window", label = "Window", defaultOpen = false },
 }
 function D.MenuSectionOpen(sections, key)
   if type(sections) ~= "table" then return true end
@@ -519,35 +521,6 @@ function D.MenuModel(state, enumTable, windowCount, opts)
         enabled = not threat })
     end
   end
-  if section("window") then
-    add({ kind = "duplicate",
-      label = "Duplicate Window", selected = false,
-      enabled = (windowCount or 1) < D.MAX_WINDOWS })
-    add({ kind = "sizeAll",
-      label = "Size All Windows Like This", selected = false,
-      enabled = (windowCount or 1) > 1 })
-    add({ kind = "defaultSize",
-      label = "Default Window Size", selected = false,
-      enabled = true })
-    add({ kind = "includePets",
-      label = "Include Pets",
-      selected = opts.includePets == true, enabled = true })
-    add({ kind = "lock",
-      label = "Lock Windows",
-      selected = opts.locked == true, enabled = true })
-    -- Auto-Reset in Instance lives in Settings only
-    -- (0.4.44, Thaxtin 06:25 EST): a set-once choice,
-    -- not an everyday Menu tick.
-    add({ kind = "hideOOC",
-      label = "Hide Out of Combat",
-      selected = state.hideOOC == true, enabled = true })
-    add({ kind = "hideSolo",
-      label = "Hide When Solo",
-      selected = state.hideSolo == true, enabled = true })
-    add({ kind = "classIcons",
-      label = "Class Icons",
-      selected = opts.classIcons ~= false, enabled = true })
-  end
   -- Functional ticks live in the Menu (Thaxtin 0.4.0);
   -- appearance alone stays in Settings.
   if section("plates") then
@@ -578,6 +551,35 @@ function D.MenuModel(state, enumTable, windowCount, opts)
     add({ kind = "warningSoundRed",
       label = "Red Sound: " .. redDef.label,
       selected = false, enabled = true })
+  end
+  if section("window") then
+    add({ kind = "duplicate",
+      label = "Duplicate Window", selected = false,
+      enabled = (windowCount or 1) < D.MAX_WINDOWS })
+    add({ kind = "sizeAll",
+      label = "Size All Windows Like This", selected = false,
+      enabled = (windowCount or 1) > 1 })
+    add({ kind = "defaultSize",
+      label = "Default Window Size", selected = false,
+      enabled = true })
+    add({ kind = "includePets",
+      label = "Include Pets",
+      selected = opts.includePets == true, enabled = true })
+    add({ kind = "lock",
+      label = "Lock Windows",
+      selected = opts.locked == true, enabled = true })
+    -- Auto-Reset in Instance lives in Settings only
+    -- (0.4.44, Thaxtin 06:25 EST): a set-once choice,
+    -- not an everyday Menu tick.
+    add({ kind = "hideOOC",
+      label = "Hide Out of Combat",
+      selected = state.hideOOC == true, enabled = true })
+    add({ kind = "hideSolo",
+      label = "Hide When Solo",
+      selected = state.hideSolo == true, enabled = true })
+    add({ kind = "classIcons",
+      label = "Class Icons",
+      selected = opts.classIcons ~= false, enabled = true })
   end
   return out
 end
@@ -1690,8 +1692,8 @@ function D.FreshDB()
     warningSounds = false,
     warningSoundYellow = "lightPing",
     warningSoundRed = "raidWarning",
-    menuSections = { modes = true, window = false,
-      plates = false },
+    menuSections = { modes = true, plates = false,
+      window = false },
     plateDefaults0410 = true,
     autoResetDefault0411 = true,
   }

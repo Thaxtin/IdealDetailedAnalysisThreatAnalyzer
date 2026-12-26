@@ -33,6 +33,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.45", "The window Menu sections run Modes, "
+    .. "Plates, then Window now -- the combat choices "
+    .. "stay together, and the window housekeeping "
+    .. "sits below them. Settings and Role still sit "
+    .. "at the top, Modes still starts open, and the "
+    .. "Menu still remembers how you left it." },
   { "0.4.44", "Auto-Reset in Instance moves out of "
     .. "the window Menu into Settings, under General -- "
     .. "it is a set-once choice, on by default, and "
