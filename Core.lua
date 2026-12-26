@@ -1,7 +1,7 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.56 (functional subtitle under panel title).
+-- Build 0.4.57 (first-publish What's New trim).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
--- Chat output goes to the frame named "Test" (house Rule 18, test build).
+-- Chat output goes to the default chat frame (publish shape).
 
 local D = IDATA
 
@@ -106,18 +106,11 @@ function D.DB()
   return db
 end
 
--- Test-frame chat routing (Rule 18): frame named "Test" when it
--- exists, default chat frame otherwise. Never general chat spam.
-local function TestFrame()
-  local n = NUM_CHAT_WINDOWS or 10
-  for i = 1, n do
-    local name = GetChatWindowInfo and GetChatWindowInfo(i)
-    if name == "Test" then return _G["ChatFrame" .. i] end
-  end
-  return DEFAULT_CHAT_FRAME
-end
+-- Chat output: default chat frame, normal publish shape.
+-- Only slash-command replies and the factory RESET
+-- confirmation print here; nothing spams in combat.
 function D.Print(msg)
-  local f = TestFrame()
+  local f = DEFAULT_CHAT_FRAME
   if f and f.AddMessage then
     f:AddMessage("|cff00ccffIDATA|r " .. tostring(msg))
   end
