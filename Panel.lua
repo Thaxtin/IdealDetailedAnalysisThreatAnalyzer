@@ -32,6 +32,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.27", "The crossed swords in the RESET "
+    .. "popup's banner stand a little bigger now, "
+    .. "proud of the plate like IMOB's spyglass. "
+    .. "Same warning underneath, unchanged." },
   { "0.4.26", "The crossed swords stand in the "
     .. "RESET popup's banner now, centrepiece of the "
     .. "plate the way IMOB's spyglass stands in its "
@@ -335,7 +339,8 @@ end
 
 -- Fail-safe factory RESET confirm (0.4.24, family
 -- dress 0.4.25 Thaxtin: plain Blizzard popup replaced;
--- banner swords 0.4.26 Thaxtin, IMOB spyglass shape):
+-- banner swords 0.4.26, bigger 0.4.27 Thaxtin,
+-- IMOB spyglass shape):
 -- house dark frame, banner plate and HouseButtons, red
 -- RESET beside Cancel. Wording unchanged: the popup
 -- spells out exactly what dies before anything wipes.
@@ -394,18 +399,20 @@ local function ConfirmFactoryReset()
     local bCenter = BannerSlice(0.125, 0.875)
     bCenter:SetPoint("TOPLEFT", bLeft, "TOPRIGHT", 0, 0)
     bCenter:SetPoint("TOPRIGHT", bRight, "TOPLEFT", 0, 0)
-    -- Crossed swords centrepiece (0.4.26, Thaxtin),
-    -- IMOB spyglass shape: own icon centred on the
-    -- banner band, sublayer above the slices. IMOB's
-    -- glass is 44 on a 52 band; this band is 40 high
-    -- (top -8, centre -28), so the swords are 34,
-    -- top -11, same centre line. Popup only: the
-    -- panel banner carries the title text, and IMOB
-    -- puts its glass in the pop-up, not the panel.
+    -- Crossed swords centrepiece (0.4.26, bigger
+    -- 0.4.27, Thaxtin), IMOB spyglass shape: own icon
+    -- centred on the banner band, sublayer above the
+    -- slices. IMOB's glass is 44 on a 52 band; this
+    -- band is 40 high (top -8, centre -28), so the
+    -- 44 swords at top -6 stand slightly proud of
+    -- the plate, same centre line, clear of the
+    -- warning text at -62. Popup only: the panel
+    -- banner carries the title text, and IMOB puts
+    -- its glass in the pop-up, not the panel.
     local swords = f:CreateTexture(nil, "ARTWORK")
     swords:SetDrawLayer("ARTWORK", 1)
-    swords:SetSize(34, 34)
-    swords:SetPoint("TOP", f, "TOP", 0, -11)
+    swords:SetSize(44, 44)
+    swords:SetPoint("TOP", f, "TOP", 0, -6)
     swords:SetTexture(D.BUTTON_ICON)
     local text = f:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
