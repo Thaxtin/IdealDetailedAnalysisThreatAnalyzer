@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.51"
+D.VERSION = "0.4.52"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -65,6 +65,10 @@ end
 -- curated IRS sound list (irs-sound-list.md): Auction Bell,
 -- Queue Horn, Boss Warning. Saved removed choices fall
 -- through NormalizeWarningSounds to the colour defaults.
+-- 0.4.52 (Thaxtin 06:41 EST): Boss Warning useless live,
+-- replaced by Alarm Bell (ALARM_CLOCK_WARNING_2 12867,
+-- strong tier on the IRS list, ID verified strong).
+-- Saved bossWarning picks migrate to alarmBell.
 D.WARNING_SOUNDS = {
   { key = "lightPing", label = "Light Ping",
     kit = "READY_CHECK", id = 8960 },
@@ -72,8 +76,8 @@ D.WARNING_SOUNDS = {
     kit = "AUCTION_WINDOW_OPEN", id = 5274 },
   { key = "queueHorn", label = "Queue Horn",
     kit = "PVP_THROUGH_QUEUE", id = 8459 },
-  { key = "bossWarning", label = "Boss Warning",
-    kit = "RAID_BOSS_EMOTE_WARNING", id = 12197 },
+  { key = "alarmBell", label = "Alarm Bell",
+    kit = "ALARM_CLOCK_WARNING_2", id = 12867 },
   { key = "raidWarning", label = "Raid Warning",
     kit = "RAID_WARNING", id = 8959 },
   { key = "alarmClock", label = "Alarm Clock",
@@ -89,6 +93,14 @@ function D.WarningSoundDef(key)
 end
 function D.NormalizeWarningSounds(db)
   db = type(db) == "table" and db or {}
+  -- 0.4.52: Boss Warning replaced by Alarm Bell; a saved
+  -- bossWarning pick follows to the replacement.
+  if db.warningSoundYellow == "bossWarning" then
+    db.warningSoundYellow = "alarmBell"
+  end
+  if db.warningSoundRed == "bossWarning" then
+    db.warningSoundRed = "alarmBell"
+  end
   if type(db.warningSounds) ~= "boolean" then
     db.warningSounds = false
   end

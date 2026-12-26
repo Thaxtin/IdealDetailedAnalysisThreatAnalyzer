@@ -34,6 +34,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.52", "Boss Warning is out of the warning "
+    .. "sound choices -- too useless to warn with. "
+    .. "Alarm Bell takes its place in Settings under "
+    .. "Warning Sounds, loud and distinct. If you had "
+    .. "picked Boss Warning, that colour now plays "
+    .. "Alarm Bell." },
   { "0.4.51", "Include Pets sits at the bottom of "
     .. "the Menu Modes section now, indented under "
     .. "Session -- it shapes every mode's rows, so it "
