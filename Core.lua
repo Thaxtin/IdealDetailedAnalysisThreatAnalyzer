@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.22 (duplicate auto-clamps beside windows).
+-- Build 0.4.23 (Show All Windows recovery hardened).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 

@@ -930,18 +930,35 @@ D.RefreshMeter = function() dirty = true end
 -- until ticked back.
 -- Effective visibility (0.4.0): manual shown, then
 -- per-window Hide Out of Combat / Hide When Solo.
+-- Read combat/group once, secret-safe: an unreadable
+-- (secret) read keeps the last known state instead of
+-- flapping to false -- a flap looked exactly like a real
+-- transition and cleared the Show All override mid-flight
+-- (Thaxtin live 2026-12-26 03:27 EST: windows vanished on
+-- grab and would not come back).
+local function ReadVisibilityState()
+  local inCombat = lastVisibilityCombat or false
+  if UnitAffectingCombat then
+    local v = UnitAffectingCombat("player")
+    if D.Readable(v) then inCombat = v and true or false end
+  end
+  local inGroup = lastVisibilityGroup or false
+  if IsInGroup or IsInRaid then
+    local g = IsInGroup and IsInGroup()
+    local r = IsInRaid and IsInRaid()
+    if D.Readable(g) and D.Readable(r) then
+      inGroup = (g or r) and true or false
+    elseif D.Readable(g) and g then inGroup = true
+    elseif D.Readable(r) and r then inGroup = true end
+  end
+  return inCombat, inGroup
+end
 function D.ApplyWindowVisibility()
-  local inCombat = UnitAffectingCombat
-    and D.Readable(UnitAffectingCombat("player"))
-    and UnitAffectingCombat("player") or false
-  local inGroup = (IsInGroup and IsInGroup())
-    or (IsInRaid and IsInRaid()) or false
-  if D.Readable(inGroup) then inGroup = inGroup and true
-    or false else inGroup = false end
+  local inCombat, inGroup = ReadVisibilityState()
   -- A real combat/group transition ends the temporary
-  -- Show All Windows override; roster noise that changes
-  -- neither state leaves it standing.
-  if lastVisibilityCombat ~= nil
+  -- Show All Windows override; roster/zone/flight noise
+  -- that changes neither state leaves it standing.
+  if showAllOverride and lastVisibilityCombat ~= nil
     and (lastVisibilityCombat ~= inCombat
       or lastVisibilityGroup ~= inGroup) then
     showAllOverride = false
@@ -967,8 +984,35 @@ end
 -- until combat/group state changes or Show Meters toggles.
 function D.ShowAllWindows()
   if not windows[1] then D.InitMeter() end
+  -- Idempotent, never a toggle: every click re-arms the
+  -- override. Baseline first, so a stale last-known state
+  -- cannot clear it inside this same Apply (the 03:27
+  -- live fault: click, grab, gone, never back).
+  lastVisibilityCombat, lastVisibilityGroup =
+    ReadVisibilityState()
   showAllOverride = true
+  PositionWindows()
   D.ApplyWindowVisibility()
+  -- Recovery means visible: clamp every shown window back
+  -- on screen in case a grab/snap left it off an edge.
+  local sw, sh = ScreenSize()
+  for _, win in ipairs(windows) do
+    if win.frame:IsShown() then
+      local x, y = win.frame:GetLeft(), win.frame:GetTop()
+      if x and y then
+        local cx, cy = D.ClampRectToScreen(x, y,
+          win.frame:GetWidth(), win.frame:GetHeight(),
+          sw, sh)
+        if cx ~= x or cy ~= y then
+          win.frame:ClearAllPoints()
+          win.frame:SetPoint("TOPLEFT", UIParent,
+            "BOTTOMLEFT", cx, cy)
+          local st = RefreshState(win)
+          if not st.anchor then st.x, st.y = cx, cy end
+        end
+      end
+    end
+  end
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
 end
@@ -1463,6 +1507,11 @@ BuildWindow = function(index)
   end
   local function OnHeaderDragStop()
     frame:StopMovingOrSizing()
+    -- Locked grab is a no-op end to end: drag start never
+    -- moved it, so drag stop must not save/snap/reposition
+    -- either (03:27 live: grabbing while locked made the
+    -- stack disappear).
+    if D.DB().locked then return end
     if frame.SetUserPlaced then frame:SetUserPlaced(false) end
     if not win then return end
     local x, y = frame:GetLeft(), frame:GetTop()

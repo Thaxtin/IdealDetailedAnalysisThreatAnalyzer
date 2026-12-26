@@ -120,6 +120,8 @@ local function PrepareTitanMenu()
       pcall(addButton, {
         text = entry.label,
         checked = entry.selected,
+        notCheckable = entry.kind == "meters"
+          or entry.kind == "showAll",
         isNotRadio = true,
         keepShownOnClick = true,
         func = function() MenuAction(e) end,

@@ -32,6 +32,14 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.23", "Show All Windows brings auto-hidden "
+    .. "windows back every time you click it -- it is "
+    .. "never a toggle-off. It survives zoning, flights "
+    .. "and roster noise; only toggling Show Meters or "
+    .. "a real combat/group change ends it, and shown "
+    .. "windows are clamped back on screen. Grabbing a "
+    .. "locked window's heading no longer moves or hides "
+    .. "anything." },
   { "0.4.22", "Duplicate Window seats the new window "
     .. "snapped beside your existing windows in a free "
     .. "spot -- below first, then right, above, left, "
