@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.43"
+D.VERSION = "0.4.44"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -535,10 +535,9 @@ function D.MenuModel(state, enumTable, windowCount, opts)
     add({ kind = "lock",
       label = "Lock Windows",
       selected = opts.locked == true, enabled = true })
-    add({ kind = "autoReset",
-      label = "Auto-Reset in Instance",
-      selected = opts.autoResetInstance ~= false,
-      enabled = true })
+    -- Auto-Reset in Instance lives in Settings only
+    -- (0.4.44, Thaxtin 06:25 EST): a set-once choice,
+    -- not an everyday Menu tick.
     add({ kind = "hideOOC",
       label = "Hide Out of Combat",
       selected = state.hideOOC == true, enabled = true })

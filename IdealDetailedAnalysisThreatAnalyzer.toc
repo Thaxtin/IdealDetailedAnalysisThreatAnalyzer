@@ -2,7 +2,7 @@
 ## Title: Ideal Detailed Analysis & Threat Analyzer (IDATA)
 ## Notes: Transparent, resizable meter windows you can duplicate up to thirteen: damage, DPS, healing, threat, loot rolls and more, threat % and who the mob is attacking beside every enemy nameplate, crossed-swords warning emblem top centre of the plate. /idata
 ## Author: Thaxtin
-## Version: 0.4.43
+## Version: 0.4.44
 ## IconTexture: Interface\AddOns\IdealDetailedAnalysisThreatAnalyzer\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealDetailedAnalysisThreatAnalyzerDB, IdealGaugeForUnwantedAggroRiskAndDamageDB

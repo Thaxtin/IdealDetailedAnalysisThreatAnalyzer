@@ -5,7 +5,7 @@
 
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
-local minimapCheck, roleBtn
+local minimapCheck, autoResetCheck, roleBtn
 local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
 local appearanceScope = "all" -- "all" or window index
@@ -33,6 +33,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.44", "Auto-Reset in Instance moves out of "
+    .. "the window Menu into Settings, under General -- "
+    .. "it is a set-once choice, on by default, and "
+    .. "your saved choice carries over exactly. Role "
+    .. "stays at the top of the Menu, where it can "
+    .. "change with your run." },
   { "0.4.43", "Role sits at the very top of the "
     .. "window Menu now, under Settings and above "
     .. "Modes -- it steers the crossed swords, so it "
@@ -680,6 +686,10 @@ function D.RefreshPanel()
   if minimapCheck then
     minimapCheck:SetChecked(D.DB().minimapShow ~= false)
   end
+  if autoResetCheck then
+    autoResetCheck:SetChecked(
+      D.DB().autoResetInstance ~= false)
+  end
   if roleBtn then
     roleBtn:SetText("Role: " .. D.DB().roleOverride)
   end
@@ -873,6 +883,24 @@ local function BuildPanel()
   minimapCheck:SetScript("OnClick", function(self)
     D.DB().minimapShow = self:GetChecked() and true or false
     if D.ApplyMinimapVisibility then D.ApplyMinimapVisibility() end
+  end)
+  -- Auto-Reset in Instance (0.4.44, Thaxtin 06:25 EST):
+  -- Settings only, under General. Same saved field and
+  -- default-on behaviour as the old Menu tick (0.4.11);
+  -- RefreshPanel re-reads it, so the tick always shows
+  -- the live choice.
+  autoResetCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  autoResetCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    24, -54)
+  local arLabel = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  arLabel:SetPoint("LEFT", autoResetCheck, "RIGHT", 4, 0)
+  arLabel:SetText("Auto-Reset in Instance")
+  arLabel:SetTextColor(0.92, 0.90, 0.84)
+  autoResetCheck:SetScript("OnClick", function(self)
+    D.SetAutoResetInstance(
+      self:GetChecked() and true or false)
   end)
   -- Fail-safe RESET (0.4.24, Thaxtin): top right, clear
   -- of every routine control, red label so it never
