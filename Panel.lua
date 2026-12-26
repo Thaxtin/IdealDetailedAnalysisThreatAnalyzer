@@ -30,6 +30,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.6", "Button clicks follow the family standard: "
+    .. "left click on the minimap or Titan button opens "
+    .. "the panel, right click opens Options with Show "
+    .. "Meters and the frequent ticks. The panel title "
+    .. "also fits inside the panel now, version and all." },
   { "0.4.5", "Fixed a crash clicking Crossed Swords "
     .. "Emblem (and the other plate ticks) in the Menu, "
     .. "which left the menu stuck open. The menu also "
@@ -454,21 +459,25 @@ local function BuildPanel()
   bCenter:SetPoint("TOPRIGHT", bRight, "TOPLEFT", 0, 0)
 
   -- SOP section 5 title: Cinzel, full name + version, metallic
-  -- gold, TOP (0,-17). Long name: FitTitle step-down from 20,
-  -- floor 14, clear of the house X. No subtitle (no tagline;
-  -- no functional fact line to carry).
+  -- gold, TOP (0,-17). Long name (43 chars): start at 15 --
+  -- measured CinzelBold advance ~430 wide in the 560 panel,
+  -- clear of the house X. Starting at 20 with a GetStringWidth
+  -- step-down overflowed live (0.4.5 screenshot: version
+  -- clipped at the right edge; the width read did not shrink
+  -- it), so the size is set from measured font metrics, with
+  -- the step-down kept only as a floor guard. No subtitle.
   local title = panel:CreateFontString(nil, "OVERLAY",
     "GameFontNormalLarge")
   title:SetPoint("TOP", panel, "TOP", 0, -17)
   title:SetText(D.FULL_NAME .. "  v" .. D.VERSION)
   title:SetTextColor(0.83, 0.69, 0.22)
-  local size = 20
+  local size = 15
   local okFont = title:SetFont("Interface\\AddOns\\"
     .. D.ADDON_FOLDER .. "\\CinzelBold.ttf", size, "")
   if not okFont then
     title:SetFontObject("GameFontNormalLarge")
   else
-    while size > 14 and title:GetStringWidth() > 470 do
+    while size > 12 and title:GetStringWidth() > 500 do
       size = size - 1
       title:SetFont("Interface\\AddOns\\" .. D.ADDON_FOLDER
         .. "\\CinzelBold.ttf", size, "")
@@ -747,8 +756,8 @@ local function BuildPanel()
     Block("|cffffd200" .. D.FULL_NAME .. " (IDATA) v"
       .. D.VERSION .. "|r", "GameFontNormalLarge")
     Block("Thaxtin, author of the Ideal addons")
-    Block("Open with /idata, the minimap button, or the "
-      .. "Titan Panel readout.")
+    Block("Open with /idata, the minimap swords button, "
+      .. "or the Titan Panel readout.")
     Block("MIT License — Copyright (c) 2026 Thaxtin")
     Block("|cffffd200Other Ideal addons:|r")
     CopyBlock("https://www.curseforge.com/members/IdealThaxtin")

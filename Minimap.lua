@@ -1,6 +1,7 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) minimap button (hand-rolled, no libraries; IRS pattern).
--- Left-click toggles all meter windows, right-click opens
--- the mirror menu (SOP 17, same entries as Titan), drag
+-- Left-click toggles the panel (family SOP), right-click
+-- opens the mirror menu (SOP 17, same entries as Titan:
+-- open panel, Show Meters, frequent ticks), drag
 -- moves it around the minimap edge. Hideable
 -- from Settings
 -- (the only hide route). Icon is our own crossed-swords
@@ -69,9 +70,9 @@ function D.InitMinimap()
   button:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     local lines = D.BrokerTooltipLines({
-      "Left click: toggle meter windows",
+      "Left click: toggle panel",
       "Left click and hold: drag",
-      "Right click: options",
+      "Right click: Options",
     })
     for _, line in ipairs(lines) do
       GameTooltip:AddLine(line)
@@ -101,8 +102,8 @@ function D.InitMinimap()
       if D.ToggleBrokerMenu then
         D.ToggleBrokerMenu(button)
       end
-    elseif D.ToggleMeter then
-      D.ToggleMeter()
+    elseif btn == "LeftButton" and D.TogglePanel then
+      D.TogglePanel()
     end
   end)
 

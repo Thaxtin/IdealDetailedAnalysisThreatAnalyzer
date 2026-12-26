@@ -4,8 +4,8 @@
 -- LibDataBroker feed for Titan Panel and other broker bars,
 -- one shared tooltip composer and one shared right-click
 -- menu model for minimap + Titan. Left click toggles the
--- meter windows on both; right click opens the mirror menu
--- (open panel + frequent ticks). Minimap hide tick lives in
+-- panel on both (family SOP); right click opens the mirror
+-- menu (open panel + Show Meters + frequent ticks). Minimap hide tick lives in
 -- Settings only, never in either menu.
 
 local D = IDATA
@@ -33,8 +33,10 @@ function D.BrokerTooltipLines(clickLines)
 end
 
 local function MenuAction(entry)
-  if entry.kind == "open" then
+  if entry.kind == "open" or entry.kind == "meters" then
     if D.TogglePanel then D.TogglePanel() end
+  elseif entry.kind == "meters" then
+    if D.ToggleMeter then D.ToggleMeter() end
   elseif entry.kind == "includePets" then
     D.SetIncludePets(not D.DB().includePets)
   elseif entry.kind == "lock" then
@@ -47,9 +49,13 @@ end
 D.BrokerMenuAction = MenuAction
 
 local function MenuModel()
+  local anyShown = false
+  for _, win in ipairs(D.DB().windows) do
+    if win.shown ~= false then anyShown = true end
+  end
   return D.BrokerMenuModel(D.DB().windows,
     { includePets = D.DB().includePets,
-      locked = D.DB().locked })
+      locked = D.DB().locked, metersShown = anyShown })
 end
 
 -- Minimap dropdown: same own entries as Titan, no Titan
@@ -83,6 +89,7 @@ function D.ToggleBrokerMenu(anchor)
       info.text = entry.label
       info.checked = entry.selected
       info.notCheckable = entry.kind == "open"
+        or entry.kind == "meters"
       info.isNotRadio = true
       info.keepShownOnClick = entry.kind ~= "open"
       local e = entry
@@ -193,14 +200,14 @@ function D.InitBroker()
         else
           D.ToggleBrokerMenu(frame)
         end
-      elseif D.ToggleMeter then
-        D.ToggleMeter()
+      elseif button == "LeftButton" and D.TogglePanel then
+        D.TogglePanel()
       end
     end,
     OnTooltipShow = function(tooltip)
       local lines = D.BrokerTooltipLines({
-        "Left click: toggle meter windows",
-        "Right click: options",
+        "Left click: toggle panel",
+        "Right click: Options",
       })
       for _, line in ipairs(lines) do
         tooltip:AddLine(line)
