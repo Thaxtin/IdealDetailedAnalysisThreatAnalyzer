@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.12"
+D.VERSION = "0.4.13"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1082,6 +1082,57 @@ function D.ClampRectToScreen(left, top, w, h, screenW, screenH)
       math.min(top, screenH))
   end
   return left, top
+end
+
+-- Menu placement (0.4.13, Thaxtin 03:00 EST: "auto up
+-- the rt click on meter when it goes off screen"): peer
+-- dropdown shape -- opens downward from the anchor when
+-- the whole menu fits below, flips upward when it would
+-- run off the screen bottom, and clamps to the left and
+-- right screen edges either way. Coordinates are WoW
+-- screen space (origin bottom-left); top is the menu's
+-- top edge measured from the screen bottom, matching
+-- ClampRectToScreen. anchorRight/anchorBottom/anchorTop
+-- are the anchor button's edges; the menu right-aligns
+-- to the anchor as before. Returns left, top, opensUp.
+-- A menu taller than both spaces opens toward the roomier
+-- side and clamps its top on screen.
+function D.MenuPlacement(anchorRight, anchorBottom,
+    anchorTop, menuW, menuH, screenW, screenH, gap)
+  gap = type(gap) == "number" and gap or 2
+  menuW = type(menuW) == "number" and menuW or 0
+  menuH = type(menuH) == "number" and menuH or 0
+  anchorRight = type(anchorRight) == "number"
+    and anchorRight or menuW
+  anchorBottom = type(anchorBottom) == "number"
+    and anchorBottom or menuH + gap
+  anchorTop = type(anchorTop) == "number"
+    and anchorTop or anchorBottom
+  local left = anchorRight - menuW
+  if type(screenW) == "number" and screenW > 0 then
+    left = math.max(0, math.min(left, screenW - menuW))
+  else
+    left = math.max(0, left)
+  end
+  local downTop = anchorBottom - gap
+  local upTop = anchorTop + gap + menuH
+  local opensUp
+  if downTop - menuH >= 0 then
+    opensUp = false
+  elseif type(screenH) ~= "number" or screenH <= 0
+      or upTop <= screenH then
+    opensUp = true
+  else
+    -- Neither side fits whole: roomier side wins.
+    opensUp = (screenH - anchorTop - gap)
+      > (anchorBottom - gap)
+  end
+  local top = opensUp and upTop or downTop
+  if type(screenH) == "number" and screenH > 0 then
+    top = math.max(math.min(menuH, screenH),
+      math.min(top, screenH))
+  end
+  return left, top, opensUp
 end
 
 -- Manual resize size from the cursor (0.1.9, ForeverMeter

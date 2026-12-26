@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.12 (locked corner lock).
+-- Build 0.4.13 (menu auto-flip).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 

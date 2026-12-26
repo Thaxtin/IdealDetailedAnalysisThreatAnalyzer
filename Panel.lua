@@ -30,6 +30,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.13", "The window Menu minds the screen edges "
+    .. "now: park a meter low and the menu opens upward "
+    .. "instead of running off the bottom, and it stays "
+    .. "inside the left and right edges too." },
   { "0.4.12", "Locked windows wear a little lock in "
     .. "the bottom-right corner where the resize grip "
     .. "sits, so locked reads at a glance. Unlock and "

@@ -1078,9 +1078,28 @@ local function ToggleModeMenu(win)
       btn:Hide()
     end
   end
-  modeMenu:SetSize(224, 8 + #model * 18)
+  local menuW, menuH = 224, 8 + #model * 18
+  modeMenu:SetSize(menuW, menuH)
   modeMenu:ClearAllPoints()
-  modeMenu:SetPoint("TOPRIGHT", win.menuBtn, "BOTTOMRIGHT", 0, -2)
+  -- Auto-flip (0.4.13): downward from the Menu button as
+  -- before, upward when downward would run off the screen
+  -- bottom, clamped to both side edges -- peer dropdown
+  -- shape, any window at any screen position. Mirror
+  -- menus ride Blizzard ToggleDropDownMenu, which already
+  -- flips and clamps itself.
+  local aRight = win.menuBtn:GetRight()
+  local aBottom = win.menuBtn:GetBottom()
+  local aTop = win.menuBtn:GetTop()
+  if aRight and aBottom and aTop then
+    local left, top = D.MenuPlacement(aRight, aBottom,
+      aTop, menuW, menuH,
+      UIParent:GetWidth(), UIParent:GetHeight())
+    modeMenu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+      left, top)
+  else
+    modeMenu:SetPoint("TOPRIGHT", win.menuBtn,
+      "BOTTOMRIGHT", 0, -2)
+  end
   menuCatcher:Show()
   modeMenu:Show()
 end
