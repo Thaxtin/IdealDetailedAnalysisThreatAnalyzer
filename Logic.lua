@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.46"
+D.VERSION = "0.4.47"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -428,8 +428,9 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- ticks, sounds), then Window (window actions/ticks),
 -- so the combat sections stay together (0.4.45,
 -- Thaxtin 06:27 EST: "modes plates then window") --
--- under Settings and Role (0.4.43: Role on very top,
--- above Modes, Thaxtin 06:24 EST). Open/closed is SAVED
+-- under Role (0.4.43: Role on very top, above Modes,
+-- Thaxtin 06:24 EST), with Settings last (0.4.47,
+-- Thaxtin 06:29 EST: "settings at the bottom"). Open/closed is SAVED
 -- (db.menuSections), so the menu reopens the way it was
 -- left; fresh defaults Modes open, Window/Plates closed,
 -- one click on a header expands either. A nil sections
@@ -480,16 +481,10 @@ end
 function D.MenuModel(state, enumTable, windowCount, opts)
   state = type(state) == "table" and state or {}
   opts = type(opts) == "table" and opts or {}
-  -- Settings first (0.4.41, Thaxtin 06:21 EST): a plainly
-  -- labelled way from any window Menu to the panel's
-  -- Settings tab -- appearance and warning-sound choices
-  -- live there, and nothing in the Menu said so.
-  local out = { { kind = "settings", label = "Settings",
-      selected = false, enabled = true },
-    -- Role on the very top, above Modes (0.4.43,
-    -- Thaxtin 06:24 EST): it steers the swords and the
-    -- Titan text, so it is not buried in Plates.
-    { kind = "role",
+  -- Role on the very top, above Modes (0.4.43,
+  -- Thaxtin 06:24 EST): it steers the swords and the
+  -- Titan text, so it is not buried in Plates.
+  local out = { { kind = "role",
       label = "Role: " .. (opts.roleOverride or "auto"),
       selected = false, enabled = true } }
   local function section(key)
@@ -581,6 +576,13 @@ function D.MenuModel(state, enumTable, windowCount, opts)
       label = "Class Icons",
       selected = opts.classIcons ~= false, enabled = true })
   end
+  -- Settings last (0.4.47, Thaxtin 06:29 EST:
+  -- "settings at the bottom"): the plainly labelled
+  -- way to the panel's Settings tab (0.4.41) sits
+  -- below Role and every section, always visible
+  -- regardless of folding.
+  add({ kind = "settings", label = "Settings",
+    selected = false, enabled = true })
   return out
 end
 -- Which source field a mode's value column shows (0.1.5 fix:

@@ -33,6 +33,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.47", "Settings sits at the bottom of every "
+    .. "window's Menu now, below Role and the Modes, "
+    .. "Plates and Window sections. Role stays at the "
+    .. "very top above Modes, and clicking Settings "
+    .. "still opens the panel straight on the Settings "
+    .. "tab." },
   { "0.4.46", "The window Menu stays in one column "
     .. "now whenever it fits your screen -- with the "
     .. "collapsible Modes, Plates and Window sections "
