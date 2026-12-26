@@ -190,6 +190,10 @@ local function ApplyAppearance(win)
   if win.grip then
     if db.locked then win.grip:Hide() else win.grip:Show() end
   end
+  if win.lockIcon then
+    if db.locked then win.lockIcon:Show()
+    else win.lockIcon:Hide() end
+  end
 end
 function D.ApplyAppearance()
   for _, win in ipairs(windows) do ApplyAppearance(win) end
@@ -1419,6 +1423,36 @@ BuildWindow = function(index)
     Render(win)
   end)
   win.grip = grip
+
+  -- Locked indicator (0.4.12, Thaxtin 02:59 EST): when
+  -- locked the resize grip disappears, so a little lock
+  -- sits in its corner instead -- locked reads at a
+  -- glance, corner never looks broken/empty. Shown only
+  -- while locked (ApplyAppearance), all windows.
+  local lockIcon = CreateFrame("Frame", nil, frame)
+  lockIcon:SetSize(14, 14)
+  lockIcon:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
+    -2, 2)
+  lockIcon:SetFrameLevel(frame:GetFrameLevel() + 10)
+  lockIcon:SetAlpha(0.9)
+  local lockTex = lockIcon:CreateTexture(nil, "OVERLAY")
+  lockTex:SetAllPoints(lockIcon)
+  lockTex:SetTexture(
+    "Interface\\Buttons\\LockButton-Locked-Up")
+  lockIcon:EnableMouse(true)
+  lockIcon:SetScript("OnEnter", function(self)
+    if GameTooltip then
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText(
+        "Windows locked -- unlock in the Menu")
+      GameTooltip:Show()
+    end
+  end)
+  lockIcon:SetScript("OnLeave", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  lockIcon:Hide()
+  win.lockIcon = lockIcon
 
   -- Scrollbar track/thumb (0.2.3): right edge below header,
   -- stopping above the grip so the two never fight. Hidden

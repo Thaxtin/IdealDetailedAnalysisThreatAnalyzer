@@ -30,6 +30,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.12", "Locked windows wear a little lock in "
+    .. "the bottom-right corner where the resize grip "
+    .. "sits, so locked reads at a glance. Unlock and "
+    .. "the grip comes back." },
   { "0.4.11", "New Menu tick: Auto-Reset in Instance, "
     .. "on by default. The meters reset themselves once "
     .. "when you enter a dungeon or raid, same as the "
