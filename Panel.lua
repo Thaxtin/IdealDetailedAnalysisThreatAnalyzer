@@ -32,6 +32,15 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.22", "Duplicate Window seats the new window "
+    .. "snapped beside your existing windows in a free "
+    .. "spot -- below first, then right, above, left, "
+    .. "cascading along the row when a side is taken -- "
+    .. "instead of landing on top of the pile. It stays "
+    .. "snapped to its neighbour, so dragging that one "
+    .. "carries it. Screen centre only when no side is "
+    .. "free. Windows already stacked stay where they "
+    .. "are; drag them apart once." },
   { "0.4.21", "Bar height joins Appearance in Settings: "
     .. "step it from 12 to 24 (16 is the usual), for all "
     .. "windows or one window at a time like font size. "

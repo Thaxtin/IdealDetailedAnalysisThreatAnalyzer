@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.21"
+D.VERSION = "0.4.22"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1009,10 +1009,99 @@ function D.BestSnap(rect, others)
   return bestIndex, bestSide
 end
 
+-- Duplicate placement (0.4.22, Thaxtin 03:25 EST live:
+-- duplicates landed on top of the others, five windows in
+-- one stack, grabbing one made it vanish under the pile;
+-- his vote auto-clamped to existing windows over screen
+-- centre). Pure seat search: snapped flush against the
+-- source window first -- below, right, above, left, the
+-- exact seats SnapAnchorPoint persists -- then cascading
+-- off every other existing window in index order when the
+-- source's sides are occupied or off screen. A seat wins
+-- only fully on screen and overlapping NO existing window
+-- (hidden ones count: Show All would reveal the pile).
+-- No adjacent free seat anywhere: screen centre, clamped,
+-- no anchor. others is { { index =, rect = {l,r,t,b} } }.
+-- Returns { x =, y =, anchor = { to =, side = } or nil },
+-- or nil when geometry is unusable (caller falls back).
+local DUP_SIDES = { "BOTTOM", "RIGHT", "TOP", "LEFT" }
+function D.DuplicatePlacement(sourceIndex, w, h, others,
+    screenW, screenH)
+  if type(w) ~= "number" or type(h) ~= "number"
+    or type(screenW) ~= "number"
+    or type(screenH) ~= "number"
+    or screenW <= 0 or screenH <= 0
+    or type(others) ~= "table" then
+    return nil
+  end
+  local rects = {}
+  for _, other in ipairs(others) do
+    local r = other.rect
+    if type(other.index) == "number" and type(r) == "table"
+      and type(r[1]) == "number" and type(r[2]) == "number"
+      and type(r[3]) == "number" and type(r[4]) == "number" then
+      rects[#rects + 1] = other
+    end
+  end
+  if #rects == 0 then return nil end
+  local function seatFree(left, top)
+    if left < 0 or left + w > screenW
+      or top > screenH or top - h < 0 then
+      return false
+    end
+    for _, other in ipairs(rects) do
+      local r = other.rect
+      if left < r[2] and left + w > r[1]
+        and top > r[4] and top - h < r[3] then
+        return false
+      end
+    end
+    return true
+  end
+  -- Source first, then the rest in index order (cascade).
+  local order = {}
+  for _, other in ipairs(rects) do
+    if other.index == sourceIndex then
+      order[#order + 1] = other
+    end
+  end
+  for _, other in ipairs(rects) do
+    if other.index ~= sourceIndex then
+      order[#order + 1] = other
+    end
+  end
+  for _, other in ipairs(order) do
+    local r = other.rect
+    for _, side in ipairs(DUP_SIDES) do
+      local left, top
+      if side == "BOTTOM" then
+        left, top = r[1], r[4] - D.SNAP_GAP
+      elseif side == "RIGHT" then
+        left, top = r[2] + D.SNAP_GAP, r[3]
+      elseif side == "TOP" then
+        left, top = r[1], r[3] + D.SNAP_GAP + h
+      else -- LEFT
+        left, top = r[1] - D.SNAP_GAP - w, r[3]
+      end
+      if seatFree(left, top) then
+        return { x = left, y = top,
+          anchor = { to = other.index, side = side } }
+      end
+    end
+  end
+  local cx, cy = D.ClampRectToScreen(
+    (screenW - w) / 2, (screenH + h) / 2, w, h,
+    screenW, screenH)
+  return { x = cx, y = cy, anchor = nil }
+end
+
 -- Duplicate a window state (0.3.1): same mode/session/size,
--- shown, offset from the original, no snap anchor. Returns
--- the new state appended to windows, or nil at the cap.
-function D.DuplicateWindow(windows, index)
+-- shown. Placement (0.4.22) seats it snapped in a free
+-- spot beside existing windows with the anchor persisted;
+-- without placement geometry it keeps the old +24/-24
+-- offset, no anchor. Returns the new state appended to
+-- windows, or nil at the cap.
+function D.DuplicateWindow(windows, index, placement)
   if type(windows) ~= "table" or #windows >= D.MAX_WINDOWS
     or type(windows[index]) ~= "table" then
     return nil
@@ -1026,6 +1115,15 @@ function D.DuplicateWindow(windows, index)
     x = type(src.x) == "number" and src.x + 24 or nil,
     y = type(src.y) == "number" and src.y - 24 or nil,
   }
+  if type(placement) == "table"
+    and type(placement.x) == "number"
+    and type(placement.y) == "number" then
+    copy.x, copy.y = placement.x, placement.y
+    if type(placement.anchor) == "table" then
+      copy.anchor = { to = placement.anchor.to,
+        side = placement.anchor.side }
+    end
+  end
   windows[#windows + 1] = copy
   return copy
 end

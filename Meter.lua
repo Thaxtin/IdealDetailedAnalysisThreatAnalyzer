@@ -1023,22 +1023,44 @@ function D.MeterWindowCount()
 end
 
 -- Duplicate Window (0.3.1): copy state in Logic, build the
--- new frame offset from the original, cap twelve.
+-- new frame, cap twelve. Placement (0.4.22): auto-clamped
+-- snapped beside the source/existing windows in a free
+-- spot -- never stacked on the pile (Thaxtin live: five
+-- duplicates in one stack) -- centre only when no adjacent
+-- seat is free. Every window's live rect counts, shown or
+-- auto-hidden, so Show All never reveals an overlap.
 function D.DuplicateMeterWindow(index)
   if not windows[1] then D.InitMeter() end
   local src = windows[index]
   if not src then return false end
-  local copy = D.DuplicateWindow(D.DB().windows, index)
+  local state = RefreshState(src)
+  local others = {}
+  for _, other in ipairs(windows) do
+    local f = other.frame
+    local l, r = f:GetLeft(), f:GetRight()
+    local t, b = f:GetTop(), f:GetBottom()
+    if l and r and t and b then
+      others[#others + 1] = { index = other.index,
+        rect = { l, r, t, b } }
+    end
+  end
+  local sw, sh = ScreenSize()
+  local placement = D.DuplicatePlacement(index,
+    state.w or D.METER_DEFAULT_W,
+    state.h or D.METER_DEFAULT_H, others, sw, sh)
+  local copy = D.DuplicateWindow(D.DB().windows, index,
+    placement)
   if not copy then return false end
   local newIndex = #D.DB().windows
-  -- Offset from the original's live point (saved point may be
-  -- nil on a default-anchored window).
-  local left, top = src.frame:GetLeft(), src.frame:GetTop()
-  if left and top then
-    local sw, sh = ScreenSize()
-    copy.x, copy.y = D.ClampRectToScreen(left + 24, top - 24,
-      copy.w or D.METER_DEFAULT_W,
-      copy.h or D.METER_DEFAULT_H, sw, sh)
+  if not placement then
+    -- No live geometry: old offset from the original's live
+    -- point (saved point may be nil on a default anchor).
+    local left, top = src.frame:GetLeft(), src.frame:GetTop()
+    if left and top then
+      copy.x, copy.y = D.ClampRectToScreen(left + 24,
+        top - 24, copy.w or D.METER_DEFAULT_W,
+        copy.h or D.METER_DEFAULT_H, sw, sh)
+    end
   end
   windows[newIndex] = BuildWindow(newIndex)
   PositionWindows()
