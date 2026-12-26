@@ -32,6 +32,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.29", "Right-clicking the Titan Panel or "
+    .. "minimap button puts the hover tooltip away "
+    .. "first now, so the options menu opens in front "
+    .. "of it instead of behind it." },
   { "0.4.28", "The Titan Panel text shows your role "
     .. "now -- IDATA: DPS, Tank or Healer, with Auto "
     .. "resolved for you -- instead of listing every "

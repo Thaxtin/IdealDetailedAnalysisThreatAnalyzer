@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.28"
+D.VERSION = "0.4.29"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -120,7 +120,7 @@ function D.ResolveRole(signals)
 end
 
 -- Titan/broker bar text: resolved role only (Thaxtin
--- 0.4.28 -- a twelve-window mode list on the bar is a
+-- 0.4.29 -- a twelve-window mode list on the bar is a
 -- mess; the window list lives in the tooltip).
 local ROLE_LABEL = { tank = "Tank", healer = "Healer",
   dps = "DPS" }

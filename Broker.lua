@@ -36,6 +36,22 @@ function D.BrokerTooltipLines(clickLines)
   return lines
 end
 
+-- Hover-away rule (AGENTS.md, Jason 2026-12-14; IMOB/
+-- ITCH/IMAGE/ITIME shipped shape): a right-click closes
+-- BOTH hover tooltips the moment it lands, before either
+-- menu opens. Titan's hover is TitanPanelTooltip, not
+-- GameTooltip -- hiding only the latter (pre-0.4.29)
+-- left the menu opening behind the tooltip live.
+function D.HideHoverTooltips()
+  for _, name in ipairs({ "TitanPanelTooltip",
+      "GameTooltip" }) do
+    local tip = _G[name]
+    if tip and type(tip.Hide) == "function" then
+      pcall(tip.Hide, tip)
+    end
+  end
+end
+
 local function MenuAction(entry)
   if entry.kind == "meters" then
     if D.ToggleMeter then D.ToggleMeter() end
@@ -84,6 +100,7 @@ local function DressMenuBackdrop()
   end
 end
 function D.ToggleBrokerMenu(anchor)
+  D.HideHoverTooltips()
   if not dropdown then
     dropdown = CreateFrame("Frame", "IDATABrokerMenu",
       UIParent, "UIDropDownMenuTemplate")
@@ -111,6 +128,7 @@ end
 -- then AddControlVars last so Titan's standard block
 -- (Show Icon/Label/Text, right side, Hide) survives.
 local function PrepareTitanMenu()
+  D.HideHoverTooltips()
   local addTitle = _G.TitanPanelRightClickMenu_AddTitle
   local addButton = _G.TitanPanelRightClickMenu_AddButton
   if type(addTitle) == "function" then
@@ -195,7 +213,7 @@ function D.InitBroker()
     OnClick = function(frame, button)
       if button == "RightButton" then
         FixTitanRegistry()
-        if GameTooltip then GameTooltip:Hide() end
+        D.HideHoverTooltips()
         local toggle = _G.TitanPanelRightClickMenu_Toggle
         if type(toggle) == "function" and frame then
           pcall(toggle, frame)

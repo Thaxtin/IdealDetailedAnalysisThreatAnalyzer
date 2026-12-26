@@ -104,7 +104,9 @@ function D.InitMinimap()
   button:SetScript("OnClick", function(_, btn)
     if dragMoved then dragMoved = false; return end
     if btn == "RightButton" then
-      if GameTooltip then GameTooltip:Hide() end
+      if D.HideHoverTooltips then
+        D.HideHoverTooltips()
+      elseif GameTooltip then GameTooltip:Hide() end
       if D.ToggleBrokerMenu then
         D.ToggleBrokerMenu(button)
       end
