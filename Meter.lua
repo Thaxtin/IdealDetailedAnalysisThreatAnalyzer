@@ -19,6 +19,12 @@ local RenderAll, PositionWindows
 local frameSerial = 0 -- unique frame names across remove/add
 local modeMenu, menuBtns, menuOwner, menuCatcher
 local dirty = true
+-- Show All Windows recovery (0.4.14): session-only override
+-- of Hide Out of Combat / Hide When Solo. Cleared when the
+-- combat/group state actually changes (ticks re-apply) or
+-- when Show Meters is toggled. Never saved.
+local showAllOverride = false
+local lastVisibilityCombat, lastVisibilityGroup = nil, nil
 -- Death identity cache (0.2.8): session-only, cleared on
 -- Reset; see Logic.lua CountRows.
 local deathCache = D.NewDeathCache()
@@ -778,9 +784,19 @@ function D.ApplyWindowVisibility()
     or (IsInRaid and IsInRaid()) or false
   if D.Readable(inGroup) then inGroup = inGroup and true
     or false else inGroup = false end
+  -- A real combat/group transition ends the temporary
+  -- Show All Windows override; roster noise that changes
+  -- neither state leaves it standing.
+  if lastVisibilityCombat ~= nil
+    and (lastVisibilityCombat ~= inCombat
+      or lastVisibilityGroup ~= inGroup) then
+    showAllOverride = false
+  end
+  lastVisibilityCombat, lastVisibilityGroup = inCombat, inGroup
   for _, win in ipairs(windows) do
     local state = RefreshState(win)
-    if D.WindowVisible(state, inCombat, inGroup) then
+    if D.WindowVisible(state, inCombat, inGroup,
+        showAllOverride) then
       win.frame:Show()
     else
       win.frame:Hide()
@@ -790,6 +806,20 @@ function D.ApplyWindowVisibility()
     end
   end
   dirty = true
+end
+-- Auto-hide recovery (Thaxtin 2026-12-26 03:02 EST):
+-- bring auto-hidden windows back without touching their
+-- Hide ticks or manual shown state. The override lasts
+-- until combat/group state changes or Show Meters toggles.
+function D.ShowAllWindows()
+  if not windows[1] then D.InitMeter() end
+  showAllOverride = true
+  D.ApplyWindowVisibility()
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+function D.ShowAllOverrideActive()
+  return showAllOverride
 end
 function D.SetMeterWindowShown(index, shown)
   if not windows[index] then D.InitMeter() end
@@ -813,6 +843,7 @@ end
 -- /idata meter + minimap: toggle all together.
 function D.ToggleMeter()
   if not windows[1] then D.InitMeter() end
+  showAllOverride = false -- Show Meters ends the override
   local shown = D.NextBothShown(D.DB().windows)
   for i = 1, #windows do D.SetMeterWindowShown(i, shown) end
   dirty = true

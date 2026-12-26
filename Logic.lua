@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.13"
+D.VERSION = "0.4.14"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1298,10 +1298,15 @@ end
 
 -- Per-window visibility (0.4.0): manual shown wins first;
 -- then Hide Out of Combat / Hide When Solo independently.
-function D.WindowVisible(state, inCombat, inGroup)
+-- Show All Windows override (0.4.14) bypasses only the two
+-- auto-hide ticks, temporarily: a manually closed window
+-- stays closed, and no saved shown/tick state changes.
+function D.WindowVisible(state, inCombat, inGroup,
+    showAllOverride)
   if type(state) ~= "table" or state.shown == false then
     return false
   end
+  if showAllOverride then return true end
   if state.hideOOC and not inCombat then return false end
   if state.hideSolo and not inGroup then return false end
   return true
@@ -1478,16 +1483,21 @@ end
 
 -- Broker/minimap menu model (SOP section 17 mirror):
 -- Show Meters leads (left click opens the panel, so no
--- open entry here -- Thaxtin 2026-12-26), then frequent
+-- open entry here -- Thaxtin 2026-12-26), then Show All
+-- Windows (0.4.14 auto-hide recovery), then frequent
 -- ticks, same order both surfaces.
 -- windows: saved states; opts: includePets, locked,
--- metersShown (any window shown).
+-- metersShown (any window shown), showAllOverride.
 function D.BrokerMenuModel(windows, opts)
   opts = type(opts) == "table" and opts or {}
   local out = {}
   out[#out + 1] = { kind = "meters",
     label = "Show Meters",
     selected = opts.metersShown == true, enabled = true }
+  out[#out + 1] = { kind = "showAll",
+    label = "Show All Windows",
+    selected = opts.showAllOverride == true,
+    enabled = true }
   out[#out + 1] = { kind = "includePets",
     label = "Include Pets",
     selected = opts.includePets == true, enabled = true }

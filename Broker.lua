@@ -5,8 +5,8 @@
 -- one shared tooltip composer and one shared right-click
 -- menu model for minimap + Titan. Left click toggles the
 -- panel on both (family SOP); right click opens the mirror
--- menu (Show Meters first + frequent ticks, no open-panel
--- entry). Minimap hide tick lives in
+-- menu (Show Meters, Show All Windows, frequent ticks;
+-- no open-panel entry). Minimap hide tick lives in
 -- Settings only, never in either menu.
 
 local D = IDATA
@@ -26,6 +26,7 @@ function D.BrokerTooltipLines(clickLines)
     "Role: " .. D.DB().roleOverride
       .. "  Pets: " .. (D.DB().includePets and "shown"
         or "hidden"),
+    "Auto-hidden window? Right click: Show All Windows",
   }
   for _, line in ipairs(clickLines or {}) do
     lines[#lines + 1] = "|cff999999" .. line .. "|r"
@@ -36,6 +37,8 @@ end
 local function MenuAction(entry)
   if entry.kind == "meters" then
     if D.ToggleMeter then D.ToggleMeter() end
+  elseif entry.kind == "showAll" then
+    if D.ShowAllWindows then D.ShowAllWindows() end
   elseif entry.kind == "includePets" then
     D.SetIncludePets(not D.DB().includePets)
   elseif entry.kind == "lock" then
@@ -54,7 +57,9 @@ local function MenuModel()
   end
   return D.BrokerMenuModel(D.DB().windows,
     { includePets = D.DB().includePets,
-      locked = D.DB().locked, metersShown = anyShown })
+      locked = D.DB().locked, metersShown = anyShown,
+      showAllOverride = D.ShowAllOverrideActive
+        and D.ShowAllOverrideActive() or false })
 end
 
 -- Minimap dropdown: same own entries as Titan, no Titan
@@ -88,6 +93,7 @@ function D.ToggleBrokerMenu(anchor)
       info.text = entry.label
       info.checked = entry.selected
       info.notCheckable = entry.kind == "meters"
+        or entry.kind == "showAll"
       info.isNotRadio = true
       info.keepShownOnClick = true
       local e = entry

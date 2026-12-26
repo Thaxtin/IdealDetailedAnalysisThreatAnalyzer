@@ -1,7 +1,7 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) minimap button (hand-rolled, no libraries; IRS pattern).
 -- Left-click toggles the panel (family SOP), right-click
 -- opens the mirror menu (SOP 17, same entries as Titan:
--- Show Meters first, frequent ticks), drag
+-- Show Meters + Show All Windows, frequent ticks), drag
 -- moves it around the minimap edge. Hideable
 -- from Settings
 -- (the only hide route). Icon is our own crossed-swords

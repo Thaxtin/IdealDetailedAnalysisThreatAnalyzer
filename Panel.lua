@@ -30,6 +30,14 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.14", "Auto-hidden windows can come back now: "
+    .. "right click the minimap or Titan button and pick "
+    .. "Show All Windows (or use the button in Settings). "
+    .. "It brings back windows hidden by Hide When Solo "
+    .. "or Hide Out of Combat without changing those "
+    .. "ticks; the ticks take over again when combat or "
+    .. "your group changes, or when you toggle Show "
+    .. "Meters. A window you closed yourself stays closed." },
   { "0.4.13", "The window Menu minds the screen edges "
     .. "now: park a meter low and the menu opens upward "
     .. "instead of running off the bottom, and it stays "
@@ -621,6 +629,16 @@ local function BuildPanel()
   thumb:SetVertexColor(0.85, 0.65, 0.25)
   thumb:SetSize(12, 16)
   opacitySlider:SetThumbTexture(thumb)
+  -- Auto-hide recovery (0.4.14), same action as the
+  -- minimap/Titan right-click entry. Beside the opacity
+  -- slider: the tick columns above run full width.
+  local showAllBtn = HouseButton(settings,
+    "Show All Windows", 144, 24)
+  showAllBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    384, -284)
+  showAllBtn:SetScript("OnClick", function()
+    if D.ShowAllWindows then D.ShowAllWindows() end
+  end)
   opacitySlider:SetScript("OnValueChanged", function(self, value)
     if self._syncing then return end
     D.DB().meterOpacity = D.ClampOpacity(value / 100)
