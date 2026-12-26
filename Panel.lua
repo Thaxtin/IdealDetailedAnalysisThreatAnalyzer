@@ -32,6 +32,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.28", "The Titan Panel text shows your role "
+    .. "now -- IDATA: DPS, Tank or Healer, with Auto "
+    .. "resolved for you -- instead of listing every "
+    .. "window's mode, which turned messy at twelve "
+    .. "windows. The window list still lives in the "
+    .. "tooltip, one hover away." },
   { "0.4.27", "The crossed swords in the RESET "
     .. "popup's banner stand a little bigger now, "
     .. "proud of the plate like IMOB's spyglass. "
@@ -783,6 +789,7 @@ local function BuildPanel()
       D.NextRoleOverride(D.DB().roleOverride)
     D.RefreshPanel()
     if D.RefreshPlates then D.RefreshPlates() end
+    if D.RefreshBroker then D.RefreshBroker() end
   end)
   local roleHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")

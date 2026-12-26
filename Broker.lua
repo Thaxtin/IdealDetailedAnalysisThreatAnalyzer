@@ -23,7 +23,9 @@ function D.BrokerTooltipLines(clickLines)
   local lines = {
     "|cffffffffIDATA " .. D.VERSION .. "|r",
     "Windows: " .. table.concat(modes, ", "),
-    "Role: " .. D.DB().roleOverride
+    "Role: " .. D.RoleLabel(D.PlayerRole
+      and D.PlayerRole() or D.DB().roleOverride)
+      .. " (" .. D.DB().roleOverride .. ")" 
       .. "  Pets: " .. (D.DB().includePets and "shown"
         or "hidden"),
     "Auto-hidden window? Right click: Show All Windows",
@@ -158,12 +160,13 @@ local function FixTitanRegistry()
   end
 end
 
+-- Bar text is the resolved role (Auto resolved through
+-- the same ladder the emblem uses); the twelve-window
+-- mode list stays in the tooltip where it fits.
 local function BarText()
-  local modes = {}
-  for i = 1, D.MeterWindowCount() do
-    modes[#modes + 1] = D.ModeLabel(D.MeterWindowMode(i))
-  end
-  return table.concat(modes, ", ")
+  local role = D.PlayerRole and D.PlayerRole()
+    or D.DB().roleOverride
+  return D.BrokerBarText(role)
 end
 
 function D.RefreshBroker()
@@ -220,6 +223,9 @@ function D.InitBroker()
   -- with settle retries (peer shape).
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+  ev:RegisterEvent("PLAYER_ROLES_ASSIGNED")
+  ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+  ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
   ev:SetScript("OnEvent", function()
     FixTitanRegistry()
     D.RefreshBroker()

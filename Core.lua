@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.27 (banner swords bigger, proud of plate).
+-- Build 0.4.28 (Titan bar shows resolved role).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -202,7 +202,7 @@ end
 -- Role: Auto ladder + manual override (Logic.ResolveRole decides;
 -- here we only gather guarded signals).
 local cachedRole = nil
-function D.PlayerIsTank()
+function D.PlayerRole()
   local assigned = UnitGroupRolesAssigned
     and UnitGroupRolesAssigned("player")
   if not D.Readable(assigned) then assigned = nil end
@@ -224,7 +224,10 @@ function D.PlayerIsTank()
     cached = cachedRole,
   })
   cachedRole = role
-  return role == "tank"
+  return role
+end
+function D.PlayerIsTank()
+  return D.PlayerRole() == "tank"
 end
 
 -- Fail-safe factory RESET (0.4.24, Thaxtin): wipe every
@@ -331,6 +334,7 @@ SlashCmdList.IDATA = function(msg)
     D.Print("role override: " .. D.DB().roleOverride)
     if D.RefreshPlates then D.RefreshPlates() end
     if D.RefreshPanel then D.RefreshPanel() end
+    if D.RefreshBroker then D.RefreshBroker() end
   elseif msg == "pets" then
     D.SetIncludePets(not D.DB().includePets)
     D.Print("include pets: "

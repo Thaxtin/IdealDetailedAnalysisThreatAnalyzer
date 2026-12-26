@@ -1356,6 +1356,7 @@ local function ToggleModeMenu(win)
               D.NextRoleOverride(D.DB().roleOverride)
             if D.RefreshPlates then D.RefreshPlates() end
             if D.RefreshPanel then D.RefreshPanel() end
+            if D.RefreshBroker then D.RefreshBroker() end
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "hideOOC"
