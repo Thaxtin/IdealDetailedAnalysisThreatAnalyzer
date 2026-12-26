@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.20"
+D.VERSION = "0.4.21"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -747,8 +747,11 @@ end
 -- shared. Pure state math here, frames in Meter.lua.
 -- Geometry (0.2.0, ForeverMeter compact shape, study addendum):
 -- ONE 18px header strip (title left, small Menu + X right, the
--- header itself is the drag surface), bars 16 high on a 17
--- pitch directly under it, inset 3, bottom pad 3. Defaults are
+-- header itself is the drag surface), bars 16 high by
+-- default on a 17 pitch directly under it, inset 3, bottom
+-- pad 3. Bar height is an Appearance choice (0.4.21,
+-- 12-24): pitch is always height + 1, so the one-pixel gap
+-- survives at every size. Defaults are
 -- peer width 260; fresh height five rows (party of five;
 -- 0.4.18 lock lives in the header, no spare row needed).
 -- Min width
@@ -761,6 +764,22 @@ D.METER_MIN_W, D.METER_MAX_W = 200, 560
 D.METER_MIN_ROWS, D.METER_MAX_ROWS = 3, 25
 D.METER_HEADER_H, D.METER_ROW_H = 18, 16
 D.METER_ROW_PITCH, D.METER_BOTTOM_PAD = 17, 3
+D.BAR_HEIGHT_MIN, D.BAR_HEIGHT_MAX = 12, 24
+-- Appearance bar height (0.4.21): integer 12-24, default
+-- the peer 16. Junk falls back to 16, never a broken row.
+function D.ClampBarHeight(v)
+  if type(v) ~= "number" then return D.METER_ROW_H end
+  return math.max(D.BAR_HEIGHT_MIN,
+    math.min(D.BAR_HEIGHT_MAX, math.floor(v + 0.5)))
+end
+function D.MeterRowPitch(barHeight)
+  return D.ClampBarHeight(barHeight) + 1
+end
+-- Class icon scales with the bar: 14 in the default 16
+-- row, two pixels of breathing room at every height.
+function D.MeterIconSize(barHeight)
+  return D.ClampBarHeight(barHeight) - 2
+end
 D.METER_ROW_INSET = 3
 D.METER_MENU_W, D.METER_RESET_W = 44, 38
 D.METER_CLOSE_W, D.METER_HEADER_BTN_H = 16, 14
@@ -798,30 +817,44 @@ D.METER_DEFAULT_ROWS = 5
 -- Pre-0.2.0 geometry, only for the one-time saved-height
 -- conversion in MigrateWindows (row count preserved).
 D.METER_OLD_HEADER_H, D.METER_OLD_PITCH, D.METER_OLD_PAD = 52, 20, 8
-function D.ConvertOldMeterHeight(h)
+function D.ConvertOldMeterHeight(h, barHeight)
   if type(h) ~= "number" then return h end
   local rows = math.floor(
     (h - D.METER_OLD_HEADER_H - D.METER_OLD_PAD)
     / D.METER_OLD_PITCH)
-  return D.MeterHeightForRows(rows)
+  return D.MeterHeightForRows(rows, barHeight)
 end
 
-function D.MeterHeightForRows(rows)
+function D.MeterHeightForRows(rows, barHeight)
   rows = math.max(D.METER_MIN_ROWS,
     math.min(D.METER_MAX_ROWS, math.floor(rows or 0)))
-  return D.METER_HEADER_H + rows * D.METER_ROW_PITCH
+  return D.METER_HEADER_H
+    + rows * D.MeterRowPitch(barHeight)
     + D.METER_BOTTOM_PAD
 end
-D.METER_MIN_H = D.MeterHeightForRows(D.METER_MIN_ROWS)
-D.METER_MAX_H = D.MeterHeightForRows(D.METER_MAX_ROWS)
-D.METER_DEFAULT_H = D.MeterHeightForRows(D.METER_DEFAULT_ROWS)
+function D.MeterMinHeight(barHeight)
+  return D.MeterHeightForRows(D.METER_MIN_ROWS, barHeight)
+end
+function D.MeterMaxHeight(barHeight)
+  return D.MeterHeightForRows(D.METER_MAX_ROWS, barHeight)
+end
+function D.MeterDefaultHeight(barHeight)
+  return D.MeterHeightForRows(D.METER_DEFAULT_ROWS,
+    barHeight)
+end
+D.METER_MIN_H = D.MeterMinHeight()
+D.METER_MAX_H = D.MeterMaxHeight()
+D.METER_DEFAULT_H = D.MeterDefaultHeight()
 
--- Rows that fit a window height, clamped to the sane range.
-function D.RowsForHeight(h)
+-- Rows that fit a window height at this bar height,
+-- clamped to the sane range. The window's physical
+-- height is the player's choice; taller bars simply fit
+-- fewer rows in it (0.4.21), shorter bars more.
+function D.RowsForHeight(h, barHeight)
   if type(h) ~= "number" then return D.METER_DEFAULT_ROWS end
   local rows = math.floor(
     (h - D.METER_HEADER_H - D.METER_BOTTOM_PAD)
-    / D.METER_ROW_PITCH)
+    / D.MeterRowPitch(barHeight))
   return math.max(D.METER_MIN_ROWS,
     math.min(D.METER_MAX_ROWS, rows))
 end
@@ -865,11 +898,14 @@ function D.ScrollbarModel(total, visible, offset, trackH)
 end
 
 -- Clamp a dragged size; non-numbers fall back to the default.
-function D.ClampMeterSize(w, h)
+function D.ClampMeterSize(w, h, barHeight)
   if type(w) ~= "number" then w = D.METER_DEFAULT_W end
-  if type(h) ~= "number" then h = D.METER_DEFAULT_H end
+  if type(h) ~= "number" then
+    h = D.MeterDefaultHeight(barHeight)
+  end
   w = math.max(D.METER_MIN_W, math.min(D.METER_MAX_W, w))
-  h = math.max(D.METER_MIN_H, math.min(D.METER_MAX_H, h))
+  h = math.max(D.MeterMinHeight(barHeight),
+    math.min(D.MeterMaxHeight(barHeight), h))
   return w, h
 end
 
@@ -1143,7 +1179,7 @@ end
 -- corner pinned; size clamped to meter bounds AND to the
 -- screen edges, so the grip can never pull a window off-screen.
 function D.ResizeSize(left, top, cursorX, cursorY,
-    screenW, screenH)
+    screenW, screenH, barHeight)
   local w = (cursorX or left) - left
   local h = top - (cursorY or top)
   if type(screenW) == "number" and screenW > 0 then
@@ -1152,16 +1188,18 @@ function D.ResizeSize(left, top, cursorX, cursorY,
   if type(screenH) == "number" and screenH > 0 then
     h = math.min(h, top)
   end
-  return D.ClampMeterSize(w, h)
+  return D.ClampMeterSize(w, h, barHeight)
 end
 
 -- One window's saved state, normalized. defaults supplies the
 -- John Proof first-login values for this window index.
-function D.NormalizeWindow(saved, defaults, enumTable, index)
+function D.NormalizeWindow(saved, defaults, enumTable,
+    index, barHeight)
   saved = type(saved) == "table" and saved or {}
   defaults = defaults or {}
   local w, h = D.ClampMeterSize(
-    saved.w or defaults.w, saved.h or defaults.h)
+    saved.w or defaults.w, saved.h or defaults.h,
+    barHeight)
   local shown = defaults.shown ~= false
   if saved.shown ~= nil then shown = saved.shown ~= false end
   -- Invalid/vanished saved mode falls back to this window's
@@ -1215,6 +1253,11 @@ function D.MigrateWindows(db, enumTable)
     }
   end
   local windows = saved or {}
+  -- Appearance first (0.4.21): each window's saved height
+  -- clamps against ITS bar height (per-window override
+  -- wins), so a 24px-bar window keeps room for its rows
+  -- and a 12px-bar window does not keep a tall empty box.
+  D.NormalizeAppearance(db)
   -- Count: saved N (1..cap) kept; fresh/legacy/empty = one.
   local count = saved and #saved or 1
   if count < 1 then count = 1 end
@@ -1229,7 +1272,8 @@ function D.MigrateWindows(db, enumTable)
       for index = 1, count do
         local src = saved[index]
         if type(src) == "table" and type(src.h) == "number" then
-          src.h = D.ConvertOldMeterHeight(src.h)
+          src.h = D.ConvertOldMeterHeight(src.h,
+            D.AppearanceFor(db, index).barHeight)
         end
       end
     end
@@ -1241,7 +1285,8 @@ function D.MigrateWindows(db, enumTable)
     local defaults = { mode = index == 2 and "threat"
       or "damage", session = "current" }
     local normalized = D.NormalizeWindow(
-      source, defaults, enumTable, index)
+      source, defaults, enumTable, index,
+      D.AppearanceFor(db, index).barHeight)
     local target = type(source) == "table" and source or {}
     -- Drop stale keys, then write normalized values into the
     -- existing table so captured references stay live.
@@ -1453,10 +1498,11 @@ D.PET_COLOUR = { 0.62, 0.62, 0.62 }
 -- setting All writes the global AND clears per-window
 -- overrides for that property, so All truly means all.
 D.APPEARANCE_KEYS = { "font", "fontSize", "background",
-  "barTexture" }
+  "barTexture", "barHeight" }
 function D.AppearanceDefaults()
   return { font = "default", fontSize = 10,
-    background = "transparent", barTexture = "smooth" }
+    background = "transparent", barTexture = "smooth",
+    barHeight = D.METER_ROW_H }
 end
 function D.NormalizeAppearance(db)
   db = type(db) == "table" and db or {}
@@ -1476,6 +1522,7 @@ function D.NormalizeAppearance(db)
   app.all.fontSize = D.ClampFontSize(app.all.fontSize)
   app.all.background = D.BackgroundDef(app.all.background).key
   app.all.barTexture = D.BarTextureDef(app.all.barTexture).key
+  app.all.barHeight = D.ClampBarHeight(app.all.barHeight)
   for i, w in pairs(app.windows) do
     if type(w) ~= "table" then
       app.windows[i] = nil
@@ -1489,6 +1536,9 @@ function D.NormalizeAppearance(db)
       end
       if w.barTexture ~= nil then
         w.barTexture = D.BarTextureDef(w.barTexture).key
+      end
+      if w.barHeight ~= nil then
+        w.barHeight = D.ClampBarHeight(w.barHeight)
       end
     end
   end

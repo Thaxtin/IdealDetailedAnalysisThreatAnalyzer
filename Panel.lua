@@ -9,7 +9,8 @@ local minimapCheck, roleBtn
 local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
 local appearanceScope = "all" -- "all" or window index
-local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue
+local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
+  barHeightValue
 local testCheck
 local function ScopeLabel()
   if appearanceScope == "all" then
@@ -31,6 +32,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.21", "Bar height joins Appearance in Settings: "
+    .. "step it from 12 to 24 (16 is the usual), for all "
+    .. "windows or one window at a time like font size. "
+    .. "Taller bars give big text breathing room and fit "
+    .. "fewer rows in the same window -- drag it taller "
+    .. "for more -- and class icons scale with the bars. "
+    .. "Tick Test Display and judge it on sample rows." },
   { "0.4.20", "Meter window titles read \"1. DPS "
     .. "(Current)\" now -- window number, mode and "
     .. "session caption, dot form. Threat and Test "
@@ -457,6 +465,10 @@ function D.RefreshPanel()
   if sizeValue then
     sizeValue:SetText(tostring(ScopedLook().fontSize))
   end
+  if barHeightValue then
+    barHeightValue:SetText(
+      tostring(ScopedLook().barHeight))
+  end
   if opacitySlider then
     local pct = math.floor(D.ClampOpacity(D.DB().meterOpacity)
       * 100 + 0.5)
@@ -759,16 +771,16 @@ local function BuildPanel()
     end
   end)
   fontBtn = CycleBtn(-396, nil, D.FONTS, "font")
-  bgBtn = CycleBtn(-428, nil, D.BACKGROUNDS, "background")
-  barBtn = CycleBtn(-460, nil, D.BAR_TEXTURES, "barTexture")
+  bgBtn = CycleBtn(-426, nil, D.BACKGROUNDS, "background")
+  barBtn = CycleBtn(-456, nil, D.BAR_TEXTURES, "barTexture")
   local sizeLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   sizeLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -400)
+    268, -396)
   sizeLabel:SetText("Font size")
   sizeLabel:SetTextColor(0.92, 0.90, 0.84)
   local minus = HouseButton(settings, "-", 28, 24)
-  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -424)
+  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -416)
   sizeValue = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   sizeValue:SetPoint("LEFT", minus, "RIGHT", 10, 0)
@@ -783,9 +795,37 @@ local function BuildPanel()
   end
   minus:SetScript("OnClick", function() StepSize(-1) end)
   plus:SetScript("OnClick", function() StepSize(1) end)
+  -- Bar height stepper (0.4.21), same Apply-to scope as
+  -- font size: All Windows writes everywhere and clears
+  -- per-window choices; one window's choice wins.
+  local barHeightLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  barHeightLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    268, -444)
+  barHeightLabel:SetText("Bar height")
+  barHeightLabel:SetTextColor(0.92, 0.90, 0.84)
+  local barMinus = HouseButton(settings, "-", 28, 24)
+  barMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    268, -464)
+  barHeightValue = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  barHeightValue:SetPoint("LEFT", barMinus, "RIGHT", 10, 0)
+  barHeightValue:SetTextColor(1, 0.87, 0.60)
+  local barPlus = HouseButton(settings, "+", 28, 24)
+  barPlus:SetPoint("LEFT", barHeightValue, "RIGHT", 10, 0)
+  local function StepBarHeight(delta)
+    D.SetAppearance(D.DB(), appearanceScope, "barHeight",
+      D.ClampBarHeight(ScopedLook().barHeight + delta))
+    if D.ApplyAppearance then D.ApplyAppearance() end
+    D.RefreshPanel()
+  end
+  barMinus:SetScript("OnClick",
+    function() StepBarHeight(-1) end)
+  barPlus:SetScript("OnClick",
+    function() StepBarHeight(1) end)
   local appHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -492)
+  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -496)
   appHelp:SetWidth(484)
   appHelp:SetJustifyH("LEFT")
   appHelp:SetTextColor(0.70, 0.64, 0.55)

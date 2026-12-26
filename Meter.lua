@@ -15,7 +15,7 @@ local BuildWindow, ScreenSize -- forward declarations
 -- above their bodies; without these declarations those calls
 -- resolve to nil globals (0.4.5 live: Crossed Swords tick
 -- errored in D.ApplyAppearance, menu stuck open).
-local RenderAll, PositionWindows
+local RenderAll, PositionWindows, Layout
 local frameSerial = 0 -- unique frame names across remove/add
 local modeMenu, menuBtns, menuOwner, menuCatcher
 local dirty = true
@@ -68,15 +68,32 @@ local function ClassColour(token)
   return 0.85, 0.85, 0.85
 end
 
-local function MakeRow(parent, index)
+-- Row geometry at the window's bar height (0.4.21):
+-- height is the Appearance choice (12-24, default peer
+-- 16), pitch height + 1, inset 3, first bar directly
+-- under the 18px header. Right inset grows past the
+-- scrollbar while it is shown (win.rowExtra).
+local function LayoutRow(win, row, index)
+  local barHeight = D.ClampBarHeight(win.barHeight)
+  local y = -D.METER_HEADER_H
+    - (index - 1) * D.MeterRowPitch(barHeight)
+  row.frame:SetHeight(barHeight)
+  row.frame:SetPoint("TOPLEFT", win.frame, "TOPLEFT",
+    D.METER_ROW_INSET, y)
+  row.frame:SetPoint("TOPRIGHT", win.frame, "TOPRIGHT",
+    -D.METER_ROW_INSET - (win.rowExtra or 0), y)
+end
+
+local function MakeRow(parent, index, win)
   local row = CreateFrame("Frame", nil, parent)
-  -- Peer bar geometry (0.2.0): 16 high on a 17 pitch, inset 3,
-  -- first bar directly under the 18px header.
-  row:SetHeight(D.METER_ROW_H)
-  row:SetPoint("TOPLEFT", parent, "TOPLEFT", D.METER_ROW_INSET,
-    -D.METER_HEADER_H - (index - 1) * D.METER_ROW_PITCH)
-  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -D.METER_ROW_INSET,
-    -D.METER_HEADER_H - (index - 1) * D.METER_ROW_PITCH)
+  local barHeight = D.ClampBarHeight(win and win.barHeight)
+  row:SetHeight(barHeight)
+  local y = -D.METER_HEADER_H
+    - (index - 1) * D.MeterRowPitch(barHeight)
+  row:SetPoint("TOPLEFT", parent, "TOPLEFT",
+    D.METER_ROW_INSET, y)
+  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT",
+    -D.METER_ROW_INSET - (win and win.rowExtra or 0), y)
   row:EnableMouse(false) -- bars never eat the header drag
   local bar = CreateFrame("StatusBar", nil, row)
   bar:EnableMouse(false)
@@ -101,20 +118,24 @@ local function MakeRow(parent, index)
     "GameFontNormalSmall")
   value:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
   value:SetJustifyH("RIGHT")
+  value:SetJustifyV("MIDDLE")
   value:SetTextColor(1, 1, 1)
   value:SetShadowOffset(1, -1)
   value:SetShadowColor(0, 0, 0, 1)
   -- Class icon (0.4.0, peer mechanism): Blizzard class
   -- sheet + CLASS_ICON_TCOORDS, pet fileID for pet rows.
   local icon = bar:CreateTexture(nil, "OVERLAY")
-  icon:SetSize(14, 14)
+  local iconSize = D.MeterIconSize(barHeight)
+  icon:SetSize(iconSize, iconSize)
   icon:SetPoint("LEFT", bar, "LEFT", 3, 0)
   icon:Hide()
   local name = bar:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
-  name:SetPoint("LEFT", bar, "LEFT", 20, 0)
+  name:SetPoint("LEFT", bar, "LEFT",
+    (win and win.classIcons) and (iconSize + 6) or 5, 0)
   name:SetPoint("RIGHT", value, "LEFT", -D.METER_NAME_VALUE_GAP, 0)
   name:SetJustifyH("LEFT")
+  name:SetJustifyV("MIDDLE")
   name:SetShadowOffset(1, -1)
   name:SetShadowColor(0, 0, 0, 1)
   for _, fs in ipairs({ name, value }) do
@@ -137,15 +158,69 @@ local function MakeRow(parent, index)
     edge = edge, icon = icon }
 end
 
+-- One row's Appearance look: bar texture, font/size,
+-- icon size and name offset all scale with bar height
+-- (0.4.21). New pooled rows get it at creation, so a
+-- window grown by resize never shows a default-look row.
+local function ApplyRowLook(win, row)
+  local look = win.look
+  if not look then return end
+  local db = D.DB()
+  local fontPath = D.FontDef(look.font).path
+  local size = D.ClampFontSize(look.fontSize)
+  row.bar:SetStatusBarTexture(
+    D.BarTextureDef(look.barTexture).path)
+  pcall(row.name.SetFont, row.name, fontPath, size,
+    "OUTLINE")
+  pcall(row.value.SetFont, row.value, fontPath, size,
+    "OUTLINE")
+  local iconSize = D.MeterIconSize(win.barHeight)
+  row.icon:SetSize(iconSize, iconSize)
+  -- Name clears the class icon when icons are on.
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row.bar, "LEFT",
+    db.classIcons and (iconSize + 6) or 5, 0)
+  row.name:SetPoint("RIGHT", row.value, "LEFT",
+    -D.METER_NAME_VALUE_GAP, 0)
+  if not db.classIcons then row.icon:Hide() end
+end
+
+-- Resize bounds follow the window's bar height: min is
+-- header + 3 rows, max header + 25 rows, at that pitch.
+local function ApplyResizeBounds(win)
+  local frame = win.frame
+  local minH = D.MeterMinHeight(win.barHeight)
+  local maxH = D.MeterMaxHeight(win.barHeight)
+  if frame.SetResizeBounds then
+    pcall(frame.SetResizeBounds, frame,
+      D.METER_MIN_W, minH, D.METER_MAX_W, maxH)
+  else
+    if frame.SetMinResize then
+      pcall(frame.SetMinResize, frame,
+        D.METER_MIN_W, minH)
+    end
+    if frame.SetMaxResize then
+      pcall(frame.SetMaxResize, frame,
+        D.METER_MAX_W, maxH)
+    end
+  end
+end
+
 -- Row pool grows with window height, never shrinks away: rows
 -- past the fitted count just hide (no overflow, no clipping).
 local function EnsureRows(win, count)
   while #win.rows < count do
-    win.rows[#win.rows + 1] = MakeRow(win.frame, #win.rows + 1)
+    local row = MakeRow(win.frame, #win.rows + 1, win)
+    win.rows[#win.rows + 1] = row
+    ApplyRowLook(win, row)
   end
   win.visibleRows = count
   for i, r in ipairs(win.rows) do
-    if i > count then r.frame:Hide() end
+    if i <= count then
+      LayoutRow(win, r, i)
+    else
+      r.frame:Hide()
+    end
   end
 end
 
@@ -170,10 +245,29 @@ function D.ApplyMeterOpacity()
 end
 
 -- Appearance (0.4.0): font/size, background, bar texture,
--- class icons, lock. Defaults keep the 0.3.1 look.
+-- bar height (0.4.21), class icons, lock. Defaults keep
+-- the 0.3.1 look.
 local function ApplyAppearance(win)
   local db = D.DB()
   local look = D.AppearanceFor(db, win.index)
+  win.look = look
+  win.barHeight = D.ClampBarHeight(look.barHeight)
+  win.classIcons = db.classIcons
+  ApplyResizeBounds(win)
+  -- Physical height stays the player's choice and the
+  -- fitted row count adapts (Layout below); only a size
+  -- outside the new bar height's min/max clamps, so a
+  -- tall-bar window never clips under three rows and a
+  -- short-bar window never keeps a tall empty box.
+  local fw, fh = win.frame:GetWidth(), win.frame:GetHeight()
+  if fw and fh then
+    local cw, ch = D.ClampMeterSize(fw, fh, win.barHeight)
+    if cw ~= fw or ch ~= fh then
+      win.frame:SetSize(cw, ch)
+      local fresh = RefreshState(win)
+      fresh.w, fresh.h = cw, ch
+    end
+  end
   local body, border, title = D.ChromeAlphas(db.meterOpacity)
   local r, g, b, a = D.BackgroundFill(look.background,
     db.meterOpacity)
@@ -184,21 +278,10 @@ local function ApplyAppearance(win)
   local size = D.ClampFontSize(look.fontSize)
   pcall(win.titleText.SetFont, win.titleText, fontPath,
     size, "OUTLINE")
-  local texPath = D.BarTextureDef(look.barTexture).path
   for _, row in ipairs(win.rows) do
-    row.bar:SetStatusBarTexture(texPath)
-    pcall(row.name.SetFont, row.name, fontPath, size,
-      "OUTLINE")
-    pcall(row.value.SetFont, row.value, fontPath, size,
-      "OUTLINE")
-    -- Name clears the class icon when icons are on.
-    row.name:ClearAllPoints()
-    row.name:SetPoint("LEFT", row.bar, "LEFT",
-      db.classIcons and 20 or 5, 0)
-    row.name:SetPoint("RIGHT", row.value, "LEFT",
-      -D.METER_NAME_VALUE_GAP, 0)
-    if not db.classIcons then row.icon:Hide() end
+    ApplyRowLook(win, row)
   end
+  Layout(win) -- fitted row count at the new bar height
   if win.grip then
     if db.locked then win.grip:Hide() else win.grip:Show() end
   end
@@ -280,9 +363,7 @@ local function UpdateScrollbar(win)
   if win.rowExtra ~= extra then
     win.rowExtra = extra
     for i, r in ipairs(win.rows) do
-      r.frame:SetPoint("TOPRIGHT", win.frame, "TOPRIGHT",
-        -D.METER_ROW_INSET - extra,
-        -D.METER_HEADER_H - (i - 1) * D.METER_ROW_PITCH)
+      LayoutRow(win, r, i)
     end
   end
   if model.shown then
@@ -298,12 +379,14 @@ local function UpdateScrollbar(win)
   end
 end
 
--- Fit controls + rows to the window's current size.
-local function Layout(win)
+-- Fit controls + rows to the window's current size at
+-- its bar height: taller bars fit fewer rows in the
+-- same physical height, shorter bars more (0.4.21).
+Layout = function(win)
   local w, h = win.frame:GetWidth(), win.frame:GetHeight()
   if not w or not h or w <= 0 or h <= 0 then return end
-  w, h = D.ClampMeterSize(w, h)
-  EnsureRows(win, D.RowsForHeight(h))
+  w, h = D.ClampMeterSize(w, h, win.barHeight)
+  EnsureRows(win, D.RowsForHeight(h, win.barHeight))
   UpdateScrollbar(win)
 end
 
@@ -1297,7 +1380,9 @@ BuildWindow = function(index)
   local frame = CreateFrame("Frame",
     "IDATAMeter" .. frameSerial,
     UIParent, "BackdropTemplate")
-  local w, h = D.ClampMeterSize(state.w, state.h)
+  local look = D.AppearanceFor(D.DB(), index)
+  local w, h = D.ClampMeterSize(state.w, state.h,
+    look.barHeight)
   state.w, state.h = w, h
   local fresh = FreshState(index)
   fresh.w, fresh.h = w, h
@@ -1312,15 +1397,16 @@ BuildWindow = function(index)
   frame:SetResizable(true)
   if frame.SetResizeBounds then
     pcall(frame.SetResizeBounds, frame,
-      D.METER_MIN_W, D.METER_MIN_H, D.METER_MAX_W, D.METER_MAX_H)
+      D.METER_MIN_W, D.MeterMinHeight(look.barHeight),
+      D.METER_MAX_W, D.MeterMaxHeight(look.barHeight))
   else
     if frame.SetMinResize then
       pcall(frame.SetMinResize, frame,
-        D.METER_MIN_W, D.METER_MIN_H)
+        D.METER_MIN_W, D.MeterMinHeight(look.barHeight))
     end
     if frame.SetMaxResize then
       pcall(frame.SetMaxResize, frame,
-        D.METER_MAX_W, D.METER_MAX_H)
+        D.METER_MAX_W, D.MeterMaxHeight(look.barHeight))
     end
   end
   frame:EnableMouse(true)
@@ -1381,6 +1467,9 @@ BuildWindow = function(index)
     index = index, state = state, frame = frame,
     rows = {}, visibleRows = D.METER_DEFAULT_ROWS,
     scroll = 0, totalRows = 0, rowExtra = 0,
+    look = look,
+    barHeight = D.ClampBarHeight(look.barHeight),
+    classIcons = D.DB().classIcons,
   }
 
   -- Header strip (0.2.0, ForeverMeter MakeWindow shape): one
@@ -1521,7 +1610,7 @@ BuildWindow = function(index)
     if scale <= 0 then scale = 1 end
     local sw, sh = ScreenSize()
     local nw, nh = D.ResizeSize(left, top,
-      cx / scale, cy / scale, sw, sh)
+      cx / scale, cy / scale, sw, sh, win.barHeight)
     frame:SetSize(nw, nh)
     local fresh = RefreshState(win)
     fresh.w, fresh.h = nw, nh
@@ -1543,7 +1632,7 @@ BuildWindow = function(index)
     sizing = false
     grip:SetScript("OnUpdate", nil)
     local sw, sh = D.ClampMeterSize(
-      frame:GetWidth(), frame:GetHeight())
+      frame:GetWidth(), frame:GetHeight(), win.barHeight)
     frame:SetSize(sw, sh)
     local fresh = RefreshState(win)
     fresh.w, fresh.h = sw, sh
