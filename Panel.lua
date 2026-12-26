@@ -1,8 +1,9 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) panel:
 -- Settings / What's New / About tabs, Family Panel SOP dress
 -- (family-panel-sop-20261219.md, IRS/IDLE shipped patterns).
--- Every visible control wired. Settled hook sits in
--- About under the title only, never the banner.
+-- Every visible control wired. Functional subtitle sits
+-- under the panel title in the banner (SOP basics); the
+-- settled hook stays separate in About.
 
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
@@ -34,6 +35,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.56", "The panel title carries its functional "
+    .. "subtitle now -- Damage, threat and loot-roll "
+    .. "meters, with threat on every nameplate -- so "
+    .. "what IDATA does reads at a glance. The hook "
+    .. "stays in About." },
   { "0.4.55", "Escalating from yellow to red always "
     .. "rings the red warning bell now, even inside "
     .. "the Sound delay -- that is the warning that "
@@ -905,7 +911,7 @@ local function BuildPanel()
   -- step-down overflowed live (0.4.5 screenshot: version
   -- clipped at the right edge; the width read did not shrink
   -- it), so the size is set from measured font metrics, with
-  -- the step-down kept only as a floor guard. No subtitle.
+  -- the step-down kept only as a floor guard.
   local title = panel:CreateFontString(nil, "OVERLAY",
     "GameFontNormalLarge")
   title:SetPoint("TOP", panel, "TOP", 0, -17)
@@ -923,6 +929,15 @@ local function BuildPanel()
         .. "\\CinzelBold.ttf", size, "")
     end
   end
+
+  -- Functional subtitle (0.4.56, HQ ruling): pale gold
+  -- small line under the title, inside the banner --
+  -- IRS/IDLE shipped shape. Hook stays in About.
+  local subtitle = panel:CreateFontString(nil, "OVERLAY",
+    "GameFontNormalSmall")
+  subtitle:SetPoint("TOP", title, "BOTTOM", 0, -2)
+  subtitle:SetText(D.SUBTITLE)
+  subtitle:SetTextColor(1, 0.87, 0.60)
 
   -- SOP section 6 house X, the only close.
   local close = HouseButton(panel, "X", 24, 24)

@@ -5,10 +5,15 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.55"
+D.VERSION = "0.4.56"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
+-- Functional subtitle (HQ ruling, 2026-12-26): under the
+-- panel title in the banner area, SOP basics. The hook
+-- stays separate in About.
+D.SUBTITLE = "Damage, threat and loot-roll meters, "
+  .. "with threat on every nameplate."
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
