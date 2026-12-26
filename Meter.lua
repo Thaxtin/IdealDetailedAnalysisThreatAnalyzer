@@ -1471,7 +1471,7 @@ local function BuildModeMenu()
   end)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
-  for i = 1, #D.MODES + 20 do
+  for i = 1, #D.MODES + 22 do
     local btn = CreateFrame("Button", nil, modeMenu)
     btn:SetSize(216, 18)
     btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
@@ -1511,6 +1511,8 @@ local function ToggleModeMenu(win)
       platePct = D.DB().platePct,
       classIcons = D.DB().classIcons,
       warningSounds = D.DB().warningSounds,
+      warningSoundYellow = D.DB().warningSoundYellow,
+      warningSoundRed = D.DB().warningSoundRed,
       roleOverride = D.DB().roleOverride })
   for i, btn in ipairs(menuBtns) do
     local entry = model[i]
@@ -1571,6 +1573,20 @@ local function ToggleModeMenu(win)
             if D.ApplyAppearance then
               D.ApplyAppearance()
             end
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "warningSoundYellow"
+            or entry.kind == "warningSoundRed" then
+            -- Cycle + preview (0.4.39); saved field is the
+            -- same one Settings dropdowns read, and
+            -- RefreshPanel re-labels them in sync. Picking
+            -- a sound never enables Warning Sounds itself.
+            local db = D.DB()
+            db[entry.kind] = D.NextWarningSound(db[entry.kind])
+            if D.PlayWarningSound then
+              D.PlayWarningSound(db[entry.kind])
+            end
+            if D.RefreshPanel then D.RefreshPanel() end
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "role" then

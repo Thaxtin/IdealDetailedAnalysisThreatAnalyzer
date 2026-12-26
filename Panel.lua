@@ -33,6 +33,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.39", "Pick the warning sounds right in a "
+    .. "window's Menu now: Yellow Sound and Red Sound "
+    .. "sit under the Warning Sounds tick in Plates. "
+    .. "Click one to step to the next sound and hear "
+    .. "it straight away. The Settings dropdowns still "
+    .. "work and always show the same choice." },
   { "0.4.38", "Warning sounds for the crossed swords: "
     .. "a light ping when they go yellow, a raid warning "
     .. "when they go red -- off by default. Tick Warning "

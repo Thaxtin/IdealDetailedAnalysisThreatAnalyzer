@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.38"
+D.VERSION = "0.4.39"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -77,6 +77,20 @@ function D.WarningSoundDef(key)
     if e.key == key then return e end
   end
   return nil
+end
+-- Menu cycling (0.4.39, Thaxtin 06:17 EST): the window
+-- Menu carries compact Yellow/Red Sound entries beside the
+-- Warning Sounds tick; each click steps to the next sound
+-- in the catalogue (wrapping) and previews it. Settings
+-- dropdowns read the same saved fields, so both surfaces
+-- stay synced. Junk/unknown restarts at the first sound.
+function D.NextWarningSound(key)
+  for i, e in ipairs(D.WARNING_SOUNDS) do
+    if e.key == key then
+      return D.WARNING_SOUNDS[i % #D.WARNING_SOUNDS + 1].key
+    end
+  end
+  return D.WARNING_SOUNDS[1].key
 end
 function D.NormalizeWarningSounds(db)
   db = type(db) == "table" and db or {}
@@ -464,6 +478,19 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   out[#out + 1] = { kind = "warningSounds",
     label = "Warning Sounds",
     selected = opts.warningSounds == true, enabled = true }
+  -- Compact sound pickers beside the tick (0.4.39): click
+  -- cycles the catalogue and previews; Settings dropdowns
+  -- stay the full picker and read the same saved fields.
+  local yellowDef = D.WarningSoundDef(opts.warningSoundYellow)
+    or D.WarningSoundDef("lightPing")
+  local redDef = D.WarningSoundDef(opts.warningSoundRed)
+    or D.WarningSoundDef("raidWarning")
+  out[#out + 1] = { kind = "warningSoundYellow",
+    label = "Yellow Sound: " .. yellowDef.label,
+    selected = false, enabled = true }
+  out[#out + 1] = { kind = "warningSoundRed",
+    label = "Red Sound: " .. redDef.label,
+    selected = false, enabled = true }
   out[#out + 1] = { kind = "classIcons",
     label = "Class Icons",
     selected = opts.classIcons ~= false, enabled = true }
