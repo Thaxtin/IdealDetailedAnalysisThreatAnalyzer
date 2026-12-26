@@ -32,6 +32,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.25", "The RESET confirm popup wears the "
+    .. "family dress now -- house dark frame, banner "
+    .. "and buttons, red RESET beside Cancel -- instead "
+    .. "of the plain game popup. Same warning, same "
+    .. "cost spelled out before anything wipes." },
   { "0.4.24", "Fail-safe RESET in Settings, top "
     .. "right: one button back to fresh-install "
     .. "defaults when windows or settings end up in a "
@@ -324,32 +329,96 @@ local function HouseButton(parent, label, w, h)
   return btn
 end
 
--- Fail-safe factory RESET confirm (0.4.24): the popup
+-- Fail-safe factory RESET confirm (0.4.24, family
+-- dress 0.4.25 Thaxtin: plain Blizzard popup replaced):
+-- house dark frame, banner plate and HouseButtons, red
+-- RESET beside Cancel. Wording unchanged: the popup
 -- spells out exactly what dies before anything wipes.
 -- Distinct from the meter Reset button (sessions only).
+local resetConfirm
 local function ConfirmFactoryReset()
-  if not StaticPopupDialogs or not StaticPopup_Show then
-    return
-  end
-  StaticPopupDialogs["IDATA_FACTORY_RESET"] = {
-    text = "RESET IDATA to fresh-install defaults?\n\n"
+  if not resetConfirm then
+    local f = CreateFrame("Frame",
+      "IDATAFactoryResetConfirm", UIParent,
+      "BackdropTemplate")
+    f:SetSize(420, 216)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+      bgFile =
+        "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+      edgeFile =
+        "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+      tile = true, tileSize = 32, edgeSize = 32,
+      insets = { left = 11, right = 12, top = 12,
+        bottom = 11 },
+    })
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetScript("OnDragStart",
+      function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop",
+      function(self) self:StopMovingOrSizing() end)
+    if UISpecialFrames then
+      UISpecialFrames[#UISpecialFrames + 1] =
+        "IDATAFactoryResetConfirm"
+    end
+    -- SOP inner sheet + banner plate, panel pattern.
+    local sheet = f:CreateTexture(nil, "BACKGROUND")
+    sheet:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -18)
+    sheet:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT",
+      -18, 18)
+    sheet:SetColorTexture(0.04, 0.04, 0.05, 0.97)
+    local bannerPath = "Interface\\AddOns\\"
+      .. D.ADDON_FOLDER .. "\\IdealBanner"
+    local function BannerSlice(l, r)
+      local t = f:CreateTexture(nil, "ARTWORK")
+      t:SetTexture(bannerPath)
+      t:SetTexCoord(l, r, 0, 1)
+      t:SetHeight(40)
+      return t
+    end
+    local bLeft = BannerSlice(0, 0.125)
+    bLeft:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -8)
+    bLeft:SetWidth(80)
+    local bRight = BannerSlice(0.875, 1)
+    bRight:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -8)
+    bRight:SetWidth(80)
+    local bCenter = BannerSlice(0.125, 0.875)
+    bCenter:SetPoint("TOPLEFT", bLeft, "TOPRIGHT", 0, 0)
+    bCenter:SetPoint("TOPRIGHT", bRight, "TOPLEFT", 0, 0)
+    local text = f:CreateFontString(nil, "OVERLAY",
+      "GameFontNormal")
+    text:SetPoint("TOPLEFT", f, "TOPLEFT", 36, -62)
+    text:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -62)
+    text:SetJustifyH("CENTER")
+    text:SetTextColor(0.92, 0.90, 0.84)
+    text:SetText("RESET IDATA to fresh-install defaults?\n\n"
       .. "All meter windows will close except one "
       .. "Damage window. Every IDATA setting will be "
       .. "lost, and all current meter data will be "
-      .. "cleared.\n\nThis cannot be undone.",
-    button1 = "RESET",
-    button2 = "Cancel",
-    OnAccept = function()
+      .. "cleared.\n\nThis cannot be undone.")
+    local resetBtn = HouseButton(f, "RESET", 120, 24)
+    resetBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT",
+      72, 24)
+    resetBtn.label:SetTextColor(1, 0.38, 0.32)
+    resetBtn:SetScript("OnClick", function()
+      f:Hide()
       appearanceScope = "all"
       if D.FactoryReset then D.FactoryReset() end
       D.RefreshPanel()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-  }
-  StaticPopup_Show("IDATA_FACTORY_RESET")
+    end)
+    local cancelBtn = HouseButton(f, "Cancel", 120, 24)
+    cancelBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT",
+      -72, 24)
+    cancelBtn:SetScript("OnClick",
+      function() f:Hide() end)
+    resetConfirm = f
+  end
+  resetConfirm:Show()
+  resetConfirm:Raise()
 end
 
 local function ShowPage(name)
