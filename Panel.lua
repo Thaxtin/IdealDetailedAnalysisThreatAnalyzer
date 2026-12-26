@@ -13,7 +13,7 @@ local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
   barHeightValue
 local testCheck
-local warnCheck, warnYellowBtn, warnRedBtn
+local warnCheck, warnYellowBtn, warnRedBtn, warnDelayValue
 local function ScopeLabel()
   if appearanceScope == "all" then
     return "Apply to: All Windows"
@@ -34,6 +34,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.54", "Warning sounds have a Sound delay in "
+    .. "Settings now (5 seconds by default, 0 to 15): "
+    .. "one shared quiet period after either bell, so "
+    .. "threat bouncing yellow-red-yellow-red dings "
+    .. "once instead of spamming. The first rise still "
+    .. "sounds at once; repeats wait out the delay." },
   { "0.4.53", "Auction Bell is the yellow warning "
     .. "sound by default now, and Alarm Bell the red "
     .. "-- the two bells also sit at the top of the "
@@ -773,6 +779,11 @@ function D.RefreshPanel()
     warnRedBtn:SetText("Red: "
       .. D.WarningSoundDef(D.DB().warningSoundRed).label)
   end
+  if warnDelayValue then
+    warnDelayValue:SetText(
+      D.ClampWarningSoundDelay(D.DB().warningSoundDelay)
+      .. " sec")
+  end
   if testCheck then
     testCheck:SetChecked(D.TestDisplayActive
       and D.TestDisplayActive() or false)
@@ -1256,6 +1267,38 @@ local function BuildPanel()
   warnYellowBtn = SoundBtn(-564, "Yellow",
     "warningSoundYellow")
   warnRedBtn = SoundBtn(-594, "Red", "warningSoundRed")
+  -- Sound delay stepper (0.4.54, Thaxtin 07:13 EST):
+  -- shared quiet period in seconds, default 5, 0-15,
+  -- in the clear space right of the Preview buttons so
+  -- the section (and panel height) does not grow.
+  local warnDelayLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  warnDelayLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    366, -564)
+  warnDelayLabel:SetText("Sound delay")
+  warnDelayLabel:SetTextColor(0.92, 0.90, 0.84)
+  local warnDelayMinus = HouseButton(settings, "-", 28, 24)
+  warnDelayMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    366, -588)
+  warnDelayValue = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  warnDelayValue:SetPoint("LEFT", warnDelayMinus, "RIGHT",
+    8, 0)
+  warnDelayValue:SetTextColor(1, 0.87, 0.60)
+  local warnDelayPlus = HouseButton(settings, "+", 28, 24)
+  warnDelayPlus:SetPoint("LEFT", warnDelayValue, "RIGHT",
+    8, 0)
+  local function StepWarningSoundDelay(delta)
+    local db = D.DB()
+    db.warningSoundDelay = D.ClampWarningSoundDelay(
+      D.ClampWarningSoundDelay(db.warningSoundDelay)
+      + delta)
+    D.RefreshPanel()
+  end
+  warnDelayMinus:SetScript("OnClick",
+    function() StepWarningSoundDelay(-1) end)
+  warnDelayPlus:SetScript("OnClick",
+    function() StepWarningSoundDelay(1) end)
   local warnHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
   warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -626)
@@ -1263,9 +1306,9 @@ local function BuildPanel()
   warnHelp:SetJustifyH("LEFT")
   warnHelp:SetTextColor(0.70, 0.64, 0.55)
   warnHelp:SetText("Off by default. Tick Warning Sounds "
-    .. "above to enable: yellow pings as you "
-    .. "close on the tank, red sounds once a mob is on "
-    .. "you (tank: yellow losing it, red lost).")
+    .. "above: yellow as you close on the tank, red "
+    .. "once a mob is on you (tank: yellow losing it, "
+    .. "red lost). Sound delay quiets both bells.")
 
   -- What's New (SOP section 11): version landmark gold, body
   -- cream, last five. Pre-publish POC: entries ride until the

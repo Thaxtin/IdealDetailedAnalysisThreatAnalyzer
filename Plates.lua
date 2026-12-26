@@ -18,7 +18,7 @@ function D.PlayWarningSound(key)
   local id = (SOUNDKIT and SOUNDKIT[def.kit]) or def.id
   return pcall(PlaySound, id, "Master")
 end
-local warnPrevLevel, warnLastPlayed = 0, {}
+local warnPrevLevel, warnLastPlayed = 0, nil
 local kits = setmetatable({}, { __mode = "k" }) -- plate -> kit
 local plates = {} -- unit -> plate
 
@@ -331,14 +331,18 @@ local function RefreshAll()
     end
   end
   -- Aggregate transition (0.4.38): one sound for the pull,
-  -- not one per plate. Rise-only + per-level cooldown in
-  -- Logic; readable states only (secret never counted).
+  -- not one per plate. Rise-only + one shared sound-delay
+  -- quiet period across yellow/red in Logic (0.4.54);
+  -- readable states only (secret never counted). The
+  -- level is recorded below even when a rise is
+  -- suppressed, so nothing queues up to ding late.
   local db = D.DB()
   local now = GetTime and GetTime() or 0
   local which = D.WarningSoundDecision(warnPrevLevel,
-    level, now, warnLastPlayed, db.warningSounds == true)
+    level, now, warnLastPlayed, db.warningSounds == true,
+    db.warningSoundDelay)
   if which then
-    warnLastPlayed[which] = now
+    warnLastPlayed = now
     D.PlayWarningSound(which == "red"
       and db.warningSoundRed or db.warningSoundYellow)
   end

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.53"
+D.VERSION = "0.4.54"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -73,6 +73,32 @@ end
 -- yellow default, Alarm Bell the red default, and the
 -- two bells sit at the top of the list. Saved explicit
 -- choices kept; junk normalizes to the new defaults.
+-- 0.4.54 (Thaxtin 07:13 EST): yellow-red-yellow-red
+-- dinged twice within seconds in his pet test; with
+-- lots of mobs that bounce could get spammy. Sound
+-- delay is ONE shared quiet period across both colours
+-- (Settings stepper, default 5s, 0-15s): the first rise
+-- sounds, every repeat rise -- red included, no
+-- override -- is suppressed until the delay passes.
+-- The aggregate level keeps tracking while suppressed,
+-- so a mob still sitting at red when the delay expires
+-- does not belatedly ding; the next genuine rise does.
+D.WARNING_SOUND_DELAY_DEFAULT = 5
+D.WARNING_SOUND_DELAY_MIN = 0
+D.WARNING_SOUND_DELAY_MAX = 15
+function D.ClampWarningSoundDelay(v)
+  if type(v) ~= "number" or v ~= v then
+    return D.WARNING_SOUND_DELAY_DEFAULT
+  end
+  v = math.floor(v + 0.5)
+  if v < D.WARNING_SOUND_DELAY_MIN then
+    return D.WARNING_SOUND_DELAY_MIN
+  end
+  if v > D.WARNING_SOUND_DELAY_MAX then
+    return D.WARNING_SOUND_DELAY_MAX
+  end
+  return v
+end
 D.WARNING_SOUNDS = {
   { key = "auctionBell", label = "Auction Bell",
     kit = "AUCTION_WINDOW_OPEN", id = 5274 },
@@ -114,6 +140,8 @@ function D.NormalizeWarningSounds(db)
   if not D.WarningSoundDef(db.warningSoundRed) then
     db.warningSoundRed = "alarmBell"
   end
+  db.warningSoundDelay =
+    D.ClampWarningSoundDelay(db.warningSoundDelay)
   return db
 end
 -- Aggregate readable warning level across plates:
@@ -125,24 +153,27 @@ function D.WarningLevel(state)
   if state == "yellow" then return 1 end
   return 0
 end
-D.WARNING_SOUND_COOLDOWN = 3
 -- Pure transition decision: play "yellow"/"red"/nil.
--- Only on a rise to that level, per-level cooldown anti-spam
--- (a red rise plays even inside the yellow cooldown).
--- lastPlayed: { yellow = t|nil, red = t|nil }.
+-- Only on a rise to that level, and only outside the
+-- shared sound-delay quiet period (0.4.54): lastPlayed
+-- is the single time either colour last sounded, so a
+-- yellow->red->yellow->red bounce dings once, not per
+-- colour. Red does not override the quiet period.
+-- Callers still record the new aggregate level on every
+-- refresh, suppressed or not (state tracked, no queue).
 function D.WarningSoundDecision(prevLevel, level, now,
-    lastPlayed, enabled)
+    lastPlayed, enabled, delay)
   if not enabled then return nil end
   if type(level) ~= "number" or level <= (prevLevel or 0) then
     return nil
   end
-  local which = level >= 2 and "red" or "yellow"
-  local last = lastPlayed and lastPlayed[which]
-  if type(last) == "number" and type(now) == "number"
-    and now - last < D.WARNING_SOUND_COOLDOWN then
+  local quiet = D.ClampWarningSoundDelay(delay)
+  if type(lastPlayed) == "number"
+    and type(now) == "number"
+    and now - lastPlayed < quiet then
     return nil
   end
-  return which
+  return level >= 2 and "red" or "yellow"
 end
 
 -- Plate label decision from readable state only. The % value itself
@@ -1705,6 +1736,7 @@ function D.FreshDB()
     warningSounds = false,
     warningSoundYellow = "auctionBell",
     warningSoundRed = "alarmBell",
+    warningSoundDelay = 5,
     menuSections = { modes = true, plates = false,
       window = false },
     plateDefaults0410 = true,

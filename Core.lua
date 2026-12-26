@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.53 (Auction Bell yellow, Alarm Bell red defaults).
+-- Build 0.4.54 (shared warning-sound delay).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -28,6 +28,7 @@ for _, key in ipairs({
   "autoResetInstance", "classIcons", "plateEmblem",
   "plateHolder", "platePct", "warningSounds",
   "warningSoundYellow", "warningSoundRed",
+  "warningSoundDelay",
 }) do
   DEFAULTS[key] = freshDefaults[key]
 end
