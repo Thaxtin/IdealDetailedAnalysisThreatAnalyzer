@@ -1,0 +1,8 @@
+package-as: IdealDetailedAnalysisThreatAnalyzer
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
+  - .previews
+  - tests
