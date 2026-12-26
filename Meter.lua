@@ -206,6 +206,20 @@ local function ApplyAppearance(win)
     if db.locked then win.lockIcon:Show()
     else win.lockIcon:Hide() end
   end
+  -- Header lock (0.4.18) sits left of Menu; title's right
+  -- edge stops at the lock while locked, at Menu otherwise,
+  -- so title/Menu/Reset/X never overlap.
+  if win.titleText and win.menuBtn then
+    win.titleText:ClearAllPoints()
+    win.titleText:SetPoint("LEFT", win.header, "LEFT", 4, 0)
+    if db.locked and win.lockIcon then
+      win.titleText:SetPoint("RIGHT", win.lockIcon, "LEFT",
+        -4, 0)
+    else
+      win.titleText:SetPoint("RIGHT", win.menuBtn, "LEFT",
+        -4, 0)
+    end
+  end
 end
 function D.ApplyAppearance()
   for _, win in ipairs(windows) do ApplyAppearance(win) end
@@ -1548,19 +1562,21 @@ BuildWindow = function(index)
 
   -- Locked indicator (0.4.12, Thaxtin 02:59 EST): when
   -- locked the resize grip disappears, so a lock sits in
-  -- its corner instead -- locked reads at a glance,
-  -- corner never looks broken/empty. Shown only while
+  -- title heading instead -- locked reads at a glance. Shown only while
   -- locked (ApplyAppearance), all windows.
   -- Art (0.4.17, Thaxtin 03:13 EST): the familiar gold
   -- padlock, transparent around it -- only the lock
   -- shows, no dark backing square. PetBattle-LockIcon
   -- is the in-game gold lock peer addons use for locked
-  -- frames/items; crop to its glyph (peer texcoords)
-  -- and keep it 26px so it reads at a glance.
-  local lockIcon = CreateFrame("Frame", nil, frame)
-  lockIcon:SetSize(26, 26)
-  lockIcon:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
-    -1, 1)
+  -- frames/items; crop to its glyph (peer texcoords).
+  -- Header lock (0.4.18, Thaxtin 03:16 EST "put the lock
+  -- in the title heading", left of Menu): 14px in the 18px
+  -- header strip, clear of bars and title (title right
+  -- edge re-anchors in ApplyAppearance). Window default
+  -- stays five rows -- no spare row needed.
+  local lockIcon = CreateFrame("Frame", nil, header)
+  lockIcon:SetSize(14, 14)
+  lockIcon:SetPoint("RIGHT", win.menuBtn, "LEFT", -3, 0)
   lockIcon:SetFrameLevel(frame:GetFrameLevel() + 10)
   lockIcon:SetAlpha(1)
   local lockTex = lockIcon:CreateTexture(nil, "OVERLAY")

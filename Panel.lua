@@ -31,6 +31,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.18", "The gold lock lives in the title heading "
+    .. "now, just left of the Menu button -- same padlock, "
+    .. "clear of your bars and numbers. Unlock and it "
+    .. "goes away, resize grip back in the corner." },
   { "0.4.17", "The locked-window lock is the "
     .. "familiar gold padlock now, with nothing behind "
     .. "it -- just the lock in the corner, no dark "

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.17"
+D.VERSION = "0.4.18"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -749,7 +749,9 @@ end
 -- ONE 18px header strip (title left, small Menu + X right, the
 -- header itself is the drag surface), bars 16 high on a 17
 -- pitch directly under it, inset 3, bottom pad 3. Defaults are
--- peer width 260; fresh height five rows (0.4.0, party size). Min width
+-- peer width 260; fresh height five rows (party of five;
+-- 0.4.18 lock lives in the header, no spare row needed).
+-- Min width
 -- fits title + Menu (44) + X (16) + gaps; min height header +
 -- 3 rows. (0.1.9 was header 52 + pitch 20 + inset 10, default
 -- 280x260 -- Thaxtin live: "still ugly... nothing like forever
