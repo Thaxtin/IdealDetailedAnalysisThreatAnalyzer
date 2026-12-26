@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.31"
+D.VERSION = "0.4.32"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -14,13 +14,24 @@ D.BUTTON_ICON = "Interface\\AddOns\\IdealDetailedAnalysisThreatAnalyzer\\Media\\
 -- Band (UnitThreatSituation 0-3, readable) -> warning icon state.
 -- opts: isTank (bool), otherTank (bool, another tank/pet holds it),
 -- engaged (bool, mob positively fighting the group; for the "?" state),
--- bandSecret (bool). Returns "hidden"|"yellow"|"red"|"green"|"blue"|"unknown".
+-- bandSecret (bool), hasPct (bool, detailed call returned a %).
+-- Returns "hidden"|"yellow"|"red"|"green"|"blue"|"unknown"|"secret".
+-- "secret" = DPS/healer alpha layers (Plates.lua): yellow swords
+-- alpha from the secret status, red swords alpha from the secret
+-- isTanking boolean -- Sexy Nameplates' peer-proven blind route,
+-- never a curve evaluation (Beacon's disputed route, rejected).
 function D.IconState(band, opts)
   opts = opts or {}
   if opts.bandSecret then
-    -- POC v0: secret band hides the icon, except the tank honesty
-    -- state: tank + engaged + own state unknown -> "?".
-    if opts.isTank and opts.engaged then return "unknown" end
+    if opts.isTank then
+      -- Tank honesty state: engaged + own state unknown -> "?".
+      if opts.engaged then return "unknown" end
+      return "hidden"
+    end
+    -- On the threat table (a % came back) but band sealed, the
+    -- dungeon/boss case: layered swords still tell the truth --
+    -- nothing at band 0, yellow at 1, red once it is on you.
+    if opts.hasPct then return "secret" end
     return "hidden"
   end
   if band == nil then return "hidden" end -- not on threat table

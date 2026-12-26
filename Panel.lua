@@ -32,6 +32,15 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.32", "Dungeon nameplates fixed: the holder "
+    .. "name beside the threat % shows again in "
+    .. "instances (grey there, as the game seals it), "
+    .. "and the crossed swords keep telling the truth "
+    .. "when the game hides your exact threat band -- "
+    .. "nothing while you are safe, yellow when you "
+    .. "are closing on the tank, red once the mob is "
+    .. "on you. One plate hiccup can no longer blank "
+    .. "the name and the swords together." },
   { "0.4.31", "Connected windows resize together: "
     .. "drag one snapped window's resize grip and the "
     .. "whole connected chain takes the same width and "

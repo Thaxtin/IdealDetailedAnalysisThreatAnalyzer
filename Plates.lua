@@ -71,6 +71,27 @@ local function MakeKit(plate)
   unknown:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   unknown:Hide()
   icon.unknown = unknown
+  -- Secret-band alpha layers (0.4.32, Sexy Nameplates peer
+  -- shape): separate frames so each alpha is engine-driven
+  -- from a secret the Lua side never reads -- yellow frame
+  -- alpha from the secret status (0 hides, 1+ clamps full),
+  -- red frame alpha from the secret isTanking boolean on top.
+  local function SecretLayer(colour)
+    local layer = CreateFrame("Frame", nil, icon)
+    layer:SetAllPoints(icon)
+    layer:EnableMouse(false)
+    local lt = layer:CreateTexture(nil, "OVERLAY")
+    lt:SetAllPoints(layer)
+    lt:SetTexture(SWORDS_TEX)
+    lt:SetTexCoord(SWORDS_COORDS[1], SWORDS_COORDS[2],
+      SWORDS_COORDS[3], SWORDS_COORDS[4])
+    if lt.SetDesaturated then lt:SetDesaturated(true) end
+    lt:SetVertexColor(colour[1], colour[2], colour[3])
+    layer:Hide()
+    return layer
+  end
+  icon.secretYellow = SecretLayer(COLOUR.yellow)
+  icon.secretRed = SecretLayer(COLOUR.red)
   icon:Hide()
 
   return { holder = holder, pct = pct, who = who, icon = icon }
@@ -101,6 +122,119 @@ local function HideKit(kit)
   kit.icon:Hide()
 end
 
+-- Holder name: blind in instances (grey), class colour only
+-- from a readable class token. "YOU" from guarded band, never
+-- UnitIsUnit. Peer shape (Nameplate ToT/Senpai/Sexy): the name
+-- goes unread into SetText on this dedicated string, cleared
+-- first so a sealed name and plain "YOU" never contaminate
+-- each other (NKThreat ClearText shape).
+local function UpdateHolder(kit, unit, db, you)
+  if db.plateHolder == false then
+    kit.who:Hide()
+    return
+  end
+  if you then
+    if kit.who.ClearText then pcall(kit.who.ClearText, kit.who) end
+    kit.who:SetText("YOU")
+    kit.who:SetTextColor(1, 0.25, 0.25)
+    kit.who:Show()
+    return
+  end
+  local holderUnit = unit .. "target"
+  local name = UnitName(holderUnit)
+  if name == nil then
+    kit.who:Hide()
+    return
+  end
+  if kit.who.ClearText then pcall(kit.who.ClearText, kit.who) end
+  local ok = pcall(kit.who.SetText, kit.who, name)
+  if not ok then
+    kit.who:Hide()
+    return
+  end
+  local _, classToken = UnitClass(holderUnit)
+  -- Guard BEFORE any comparison (0.4.32 dungeon fault): in an
+  -- instance the class token is secret, and comparing a secret
+  -- to "PET" throws -- that throw, swallowed per plate, was
+  -- blanking the holder name and the swords together while
+  -- the % (rendered above it) showed fine.
+  local classReadable = D.Readable(classToken)
+  local cc = classReadable and RAID_CLASS_COLORS
+    and RAID_CLASS_COLORS[classToken]
+  -- Pet holder wears neutral grey (0.4.0), never a class
+  -- colour the client invents for it; readable evidence only.
+  local guid = UnitGUID and UnitGUID(holderUnit)
+  local isPet = (D.Readable(guid)
+      and guid:sub(1, 4) == "Pet-")
+    or (classReadable and classToken == "PET")
+  if isPet then
+    kit.who:SetTextColor(D.PET_COLOUR[1],
+      D.PET_COLOUR[2], D.PET_COLOUR[3])
+  elseif cc then
+    kit.who:SetTextColor(cc.r, cc.g, cc.b)
+  else
+    kit.who:SetTextColor(0.75, 0.75, 0.75)
+  end
+  kit.who:Show()
+end
+
+-- Warning icon: band-driven, role-inverted. Secret band: tank
+-- keeps the "?" honesty state; DPS/healer get alpha-layer
+-- swords (Sexy Nameplates peer route -- yellow alpha from the
+-- secret status, red alpha from the secret isTanking boolean,
+-- both handed untouched to engine sinks; no curve route).
+-- isTanking/status here are blind: nil-checks and sinks only.
+local function UpdateIcon(kit, unit, db, bandReadable,
+    bandSecret, isTanking, status, hasPct)
+  local isTank = D.PlayerIsTank()
+  local otherTank = false
+  if isTank and bandReadable and bandReadable <= 1 then
+    otherTank = D.OtherTankHolds(unit)
+  end
+  local engaged = false
+  if bandSecret and isTank then engaged = D.MobEngaged(unit) end
+  local state = D.IconState(bandReadable, {
+    isTank = isTank, otherTank = otherTank,
+    engaged = engaged, bandSecret = bandSecret,
+    hasPct = hasPct,
+  })
+  if state == "hidden" or db.plateEmblem == false then
+    kit.icon:Hide()
+    return
+  end
+  kit.icon.tex:Hide()
+  kit.icon.unknown:Hide()
+  kit.icon.secretYellow:Hide()
+  kit.icon.secretRed:Hide()
+  if state == "unknown" then
+    kit.icon.unknown:SetVertexColor(1, 0.85, 0)
+    kit.icon.unknown:Show()
+  elseif state == "secret" then
+    -- Yellow under, red over: band 0 -> both invisible,
+    -- band 1 -> yellow, band 2/3 -> red covers yellow.
+    local okY = pcall(kit.icon.secretYellow.SetAlpha,
+      kit.icon.secretYellow, status)
+    if okY then kit.icon.secretYellow:Show() end
+    if isTanking ~= nil
+      and kit.icon.secretRed.SetAlphaFromBoolean then
+      local okR = pcall(
+        kit.icon.secretRed.SetAlphaFromBoolean,
+        kit.icon.secretRed, isTanking)
+      if okR then kit.icon.secretRed:Show() end
+    end
+    if not okY then
+      -- Alpha sink refused: honesty "?" beats a blank plate.
+      kit.icon.unknown:SetVertexColor(1, 0.85, 0)
+      kit.icon.unknown:Show()
+    end
+  else
+    local c = COLOUR[state] or COLOUR.neutral
+    kit.icon.tex:SetVertexColor(c[1], c[2], c[3])
+    kit.icon.tex:Show()
+  end
+  kit.icon:Show()
+end
+
 local function UpdatePlate(unit, plate)
   local kit = kits[plate]
   if not kit then return end
@@ -119,7 +253,10 @@ local function UpdatePlate(unit, plate)
 
   -- Blind %: scaledPercentage handed untouched to the engine.
   -- Nil-check only; never read, compared, stored, or thresholded.
-  local _, _, scaledPct = UnitDetailedThreatSituation("player", unit)
+  -- isTanking/status captured blind for the secret-band alpha
+  -- layers; nil-checks and engine sinks only, never read.
+  local isTanking, status, scaledPct =
+    UnitDetailedThreatSituation("player", unit)
   local hasPct = scaledPct ~= nil
 
   local show, colourKey, you =
@@ -146,74 +283,13 @@ local function UpdatePlate(unit, plate)
     kit.pct:Hide()
   end
 
-  -- Holder name: blind in instances (grey), class colour only from
-  -- a readable class token. "YOU" from guarded band, never UnitIsUnit.
-  if db.plateHolder == false then
-    kit.who:Hide()
-  elseif you then
-    kit.who:SetText("YOU")
-    kit.who:SetTextColor(1, 0.25, 0.25)
-    kit.who:Show()
-  else
-    local holderUnit = unit .. "target"
-    local name = UnitName(holderUnit)
-    if name ~= nil then
-      local ok = pcall(kit.who.SetFormattedText, kit.who, "%s", name)
-      if ok then
-        local _, classToken = UnitClass(holderUnit)
-        local cc = D.Readable(classToken) and RAID_CLASS_COLORS
-          and RAID_CLASS_COLORS[classToken]
-        -- Pet holder wears neutral grey (0.4.0), never a
-        -- class colour the client invents for it.
-        local guid = UnitGUID and UnitGUID(holderUnit)
-        local isPet = (D.Readable(guid)
-            and guid:sub(1, 4) == "Pet-")
-          or classToken == "PET"
-        if isPet then
-          kit.who:SetTextColor(D.PET_COLOUR[1],
-            D.PET_COLOUR[2], D.PET_COLOUR[3])
-        elseif cc then
-          kit.who:SetTextColor(cc.r, cc.g, cc.b)
-        else
-          kit.who:SetTextColor(0.75, 0.75, 0.75)
-        end
-        kit.who:Show()
-      else
-        kit.who:Hide()
-      end
-    else
-      kit.who:Hide()
-    end
-  end
-
-  -- Warning icon: band-driven, role-inverted, secret band hidden
-  -- (tank "?" honesty state excepted). No curve route.
-  local isTank = D.PlayerIsTank()
-  local otherTank = false
-  if isTank and bandReadable and bandReadable <= 1 then
-    otherTank = D.OtherTankHolds(unit)
-  end
-  local engaged = false
-  if bandSecret and isTank then engaged = D.MobEngaged(unit) end
-  local state = D.IconState(bandReadable, {
-    isTank = isTank, otherTank = otherTank,
-    engaged = engaged, bandSecret = bandSecret,
-  })
-  if state == "hidden" or db.plateEmblem == false then
-    kit.icon:Hide()
-  else
-    if state == "unknown" then
-      kit.icon.tex:Hide()
-      kit.icon.unknown:SetVertexColor(1, 0.85, 0)
-      kit.icon.unknown:Show()
-    else
-      kit.icon.unknown:Hide()
-      local c = COLOUR[state] or COLOUR.neutral
-      kit.icon.tex:SetVertexColor(c[1], c[2], c[3])
-      kit.icon.tex:Show()
-    end
-    kit.icon:Show()
-  end
+  -- Holder and icon isolated (0.4.32): one leg's secret
+  -- surprise must never blank the other -- the dungeon fault
+  -- was exactly that, a throw in the holder path killing the
+  -- swords below it on every plate.
+  pcall(UpdateHolder, kit, unit, db, you)
+  pcall(UpdateIcon, kit, unit, db, bandReadable, bandSecret,
+    isTanking, status, hasPct)
 end
 
 local dirty = true
