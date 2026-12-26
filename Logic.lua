@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.49"
+D.VERSION = "0.4.50"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -86,20 +86,6 @@ function D.WarningSoundDef(key)
     if e.key == key then return e end
   end
   return nil
-end
--- Menu cycling (0.4.39, Thaxtin 06:17 EST): the window
--- Menu carries compact Yellow/Red Sound entries beside the
--- Warning Sounds tick; each click steps to the next sound
--- in the catalogue (wrapping) and previews it. Settings
--- dropdowns read the same saved fields, so both surfaces
--- stay synced. Junk/unknown restarts at the first sound.
-function D.NextWarningSound(key)
-  for i, e in ipairs(D.WARNING_SOUNDS) do
-    if e.key == key then
-      return D.WARNING_SOUNDS[i % #D.WARNING_SOUNDS + 1].key
-    end
-  end
-  return D.WARNING_SOUNDS[1].key
 end
 function D.NormalizeWarningSounds(db)
   db = type(db) == "table" and db or {}
@@ -542,24 +528,9 @@ function D.MenuModel(state, enumTable, windowCount, opts)
     add({ kind = "platePct",
       label = "Threat %",
       selected = opts.platePct ~= false, enabled = true })
-    add({ kind = "warningSounds",
-      label = "Warning Sounds",
-      selected = opts.warningSounds == true, enabled = true })
-    -- Compact sound pickers beside the tick (0.4.39):
-    -- click cycles the catalogue and previews; Settings
-    -- dropdowns stay the full picker and read the same
-    -- saved fields.
-    local yellowDef = D.WarningSoundDef(
-      opts.warningSoundYellow)
-      or D.WarningSoundDef("lightPing")
-    local redDef = D.WarningSoundDef(opts.warningSoundRed)
-      or D.WarningSoundDef("raidWarning")
-    add({ kind = "warningSoundYellow",
-      label = "Yellow Sound: " .. yellowDef.label,
-      selected = false, enabled = true })
-    add({ kind = "warningSoundRed",
-      label = "Red Sound: " .. redDef.label,
-      selected = false, enabled = true })
+    -- Warning Sounds live in Settings only (0.4.50,
+    -- Thaxtin 06:34 EST): enable tick and Yellow/Red
+    -- pickers are a one-and-done set, not Menu entries.
   end
   if section("window") then
     add({ kind = "duplicate",

@@ -13,7 +13,7 @@ local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
   barHeightValue
 local testCheck
-local warnYellowBtn, warnRedBtn
+local warnCheck, warnYellowBtn, warnRedBtn
 local function ScopeLabel()
   if appearanceScope == "all" then
     return "Apply to: All Windows"
@@ -34,6 +34,14 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.50", "Warning sounds live in Settings only "
+    .. "now: the enable tick and the Yellow and Red "
+    .. "sound pickers are together under Warning Sounds "
+    .. "in the Settings tab, with Preview buttons. It "
+    .. "is a one-and-done set, so the window Menu "
+    .. "Plates section no longer carries them. Still "
+    .. "off by default, and your saved choices carry "
+    .. "over exactly." },
   { "0.4.49", "Details! We don't need no stinking "
     .. "details! The hook is settled and sits in "
     .. "About under the title -- poking at the heavy "
@@ -738,6 +746,9 @@ function D.RefreshPanel()
       windowLabels[i]:Hide()
     end
   end
+  if warnCheck then
+    warnCheck:SetChecked(D.DB().warningSounds == true)
+  end
   if warnYellowBtn then
     warnYellowBtn:SetText("Yellow: "
       .. D.WarningSoundDef(D.DB().warningSoundYellow).label)
@@ -1169,11 +1180,25 @@ local function BuildPanel()
     .. "Windows. Choosing All Windows and changing a "
     .. "setting applies it everywhere and clears the "
     .. "per-window choices for that setting.")
-  -- Warning Sounds (0.4.38, Thaxtin): each colour its own
-  -- dropdown of in-game sounds + Preview. Enable tick lives
-  -- in the window Menu (functional ticks there); choosing
-  -- or previewing here never enables by itself.
+  -- Warning Sounds (0.4.38; Settings only 0.4.50,
+  -- Thaxtin 06:34 EST): enable tick and each colour's
+  -- dropdown + Preview together here -- a one-and-done
+  -- set, out of the window Menu. Choosing or previewing
+  -- never enables by itself; the tick does.
   SectionHead(settings, "WARNING SOUNDS", -540)
+  warnCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  warnCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    360, -534)
+  local warnLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  warnLabel:SetPoint("LEFT", warnCheck, "RIGHT", 4, 0)
+  warnLabel:SetText("Warning Sounds")
+  warnLabel:SetTextColor(0.92, 0.90, 0.84)
+  warnCheck:SetScript("OnClick", function(self)
+    D.DB().warningSounds =
+      self:GetChecked() and true or false
+  end)
   local function SoundBtn(y, label, field)
     local btn = HouseButton(settings, "", 220, 24)
     btn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, y)
@@ -1222,7 +1247,7 @@ local function BuildPanel()
   warnHelp:SetJustifyH("LEFT")
   warnHelp:SetTextColor(0.70, 0.64, 0.55)
   warnHelp:SetText("Off by default. Tick Warning Sounds "
-    .. "in a window's Menu to enable: yellow pings as you "
+    .. "above to enable: yellow pings as you "
     .. "close on the tank, red sounds once a mob is on "
     .. "you (tank: yellow losing it, red lost).")
 

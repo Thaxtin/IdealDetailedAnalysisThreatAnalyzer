@@ -1471,7 +1471,7 @@ local function BuildModeMenu()
   end)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
-  for i = 1, #D.MODES + 22 do
+  for i = 1, #D.MODES + 19 do
     local btn = CreateFrame("Button", nil, modeMenu)
     btn:SetSize(216, 18)
     btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
@@ -1509,9 +1509,6 @@ local function ToggleModeMenu(win)
       plateHolder = D.DB().plateHolder,
       platePct = D.DB().platePct,
       classIcons = D.DB().classIcons,
-      warningSounds = D.DB().warningSounds,
-      warningSoundYellow = D.DB().warningSoundYellow,
-      warningSoundRed = D.DB().warningSoundRed,
       roleOverride = D.DB().roleOverride,
       menuSections = D.DB().menuSections })
   for i, btn in ipairs(menuBtns) do
@@ -1579,28 +1576,13 @@ local function ToggleModeMenu(win)
           elseif entry.kind == "plateEmblem"
             or entry.kind == "plateHolder"
             or entry.kind == "platePct"
-            or entry.kind == "classIcons"
-            or entry.kind == "warningSounds" then
+            or entry.kind == "classIcons" then
             local db = D.DB()
             db[entry.kind] = db[entry.kind] == false
             if D.RefreshPlates then D.RefreshPlates() end
             if D.ApplyAppearance then
               D.ApplyAppearance()
             end
-            ToggleModeMenu(win) ToggleModeMenu(win)
-            return
-          elseif entry.kind == "warningSoundYellow"
-            or entry.kind == "warningSoundRed" then
-            -- Cycle + preview (0.4.39); saved field is the
-            -- same one Settings dropdowns read, and
-            -- RefreshPanel re-labels them in sync. Picking
-            -- a sound never enables Warning Sounds itself.
-            local db = D.DB()
-            db[entry.kind] = D.NextWarningSound(db[entry.kind])
-            if D.PlayWarningSound then
-              D.PlayWarningSound(db[entry.kind])
-            end
-            if D.RefreshPanel then D.RefreshPanel() end
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "role" then
