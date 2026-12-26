@@ -30,6 +30,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.3", "The crossed-swords button icon is "
+    .. "re-cut again so the whole swords -- blade tips, "
+    .. "hilts and grips -- sit centred inside the round "
+    .. "button with an even margin." },
   { "0.4.2", "Fixed a load error in the Titan button "
     .. "registration. The feed now registers safely and "
     .. "stays silent if no broker bar is present. The "

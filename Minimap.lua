@@ -47,12 +47,10 @@ function D.InitMinimap()
   button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   button:RegisterForDrag("LeftButton")
 
-  -- 0.4.2 fit fix (Thaxtin live: swords sat high/small,
-  -- "off center", "dont quite fit"): art zoomed with a
-  -- circular alpha mask in the TGA itself, icon enlarged
-  -- 20 -> 25 over a dark disc (ITCH peer shape), so the
-  -- crossed swords fill the round button centred like
-  -- peer buttons, tips/hilts inside the rim.
+  -- Icon fit (0.4.2: 25px over dark disc, ITCH shape;
+  -- 0.4.3: Thaxtin live "still off" -- 1.22x zoom clipped
+  -- grips at the rim, so TGA re-cut with the WHOLE swords
+  -- scaled inside the circular mask, even margin).
   local bg = button:CreateTexture(nil, "BACKGROUND")
   bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
   bg:SetSize(25, 25)
