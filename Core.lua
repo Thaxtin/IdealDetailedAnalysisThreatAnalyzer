@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.54 (shared warning-sound delay).
+-- Build 0.4.55 (warning escalation always sounds).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 

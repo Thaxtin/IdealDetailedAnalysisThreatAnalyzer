@@ -34,6 +34,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.55", "Escalating from yellow to red always "
+    .. "rings the red warning bell now, even inside "
+    .. "the Sound delay -- that is the warning that "
+    .. "matters most. The delay still stops repeat "
+    .. "dings and red-yellow-red bounce spam." },
   { "0.4.54", "Warning sounds have a Sound delay in "
     .. "Settings now (5 seconds by default, 0 to 15): "
     .. "one shared quiet period after either bell, so "

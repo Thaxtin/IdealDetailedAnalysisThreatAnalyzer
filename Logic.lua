@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.54"
+D.VERSION = "0.4.55"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -83,6 +83,16 @@ end
 -- The aggregate level keeps tracking while suppressed,
 -- so a mob still sitting at red when the delay expires
 -- does not belatedly ding; the next genuine rise does.
+-- 0.4.55 (Thaxtin 07:15 EST): live, a wand hit dinged
+-- yellow, then Searing Pain zoomed to red inside the
+-- delay and the red bell never rang -- the escalation
+-- is the warning that matters most. Yellow -> red
+-- escalation ALWAYS sounds. The shared delay still
+-- suppresses repeats and the de-escalation bounce
+-- (red -> yellow -> red inside the delay after a red
+-- bell stays silent): lastPlayedLevel remembers which
+-- colour sounded last, so a bounce back to red is not
+-- mistaken for a fresh escalation.
 D.WARNING_SOUND_DELAY_DEFAULT = 5
 D.WARNING_SOUND_DELAY_MIN = 0
 D.WARNING_SOUND_DELAY_MAX = 15
@@ -154,21 +164,27 @@ function D.WarningLevel(state)
   return 0
 end
 -- Pure transition decision: play "yellow"/"red"/nil.
--- Only on a rise to that level, and only outside the
--- shared sound-delay quiet period (0.4.54): lastPlayed
--- is the single time either colour last sounded, so a
--- yellow->red->yellow->red bounce dings once, not per
--- colour. Red does not override the quiet period.
--- Callers still record the new aggregate level on every
--- refresh, suppressed or not (state tracked, no queue).
+-- Only on a rise to that level. Yellow -> red
+-- escalation always sounds (0.4.55), even inside the
+-- shared sound-delay quiet period (0.4.54) -- unless
+-- red was the colour that sounded last, which makes
+-- it a red->yellow->red bounce repeat, and the delay
+-- suppresses those. Every other rise waits out the
+-- delay from lastPlayed (the single time either
+-- colour last sounded). Callers still record the new
+-- aggregate level on every refresh, suppressed or
+-- not (state tracked, no queue).
 function D.WarningSoundDecision(prevLevel, level, now,
-    lastPlayed, enabled, delay)
+    lastPlayed, enabled, delay, lastPlayedLevel)
   if not enabled then return nil end
   if type(level) ~= "number" or level <= (prevLevel or 0) then
     return nil
   end
+  local escalation = (prevLevel or 0) == 1 and level >= 2
+    and lastPlayedLevel ~= 2
   local quiet = D.ClampWarningSoundDelay(delay)
-  if type(lastPlayed) == "number"
+  if not escalation
+    and type(lastPlayed) == "number"
     and type(now) == "number"
     and now - lastPlayed < quiet then
     return nil
