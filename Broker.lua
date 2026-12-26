@@ -5,7 +5,8 @@
 -- one shared tooltip composer and one shared right-click
 -- menu model for minimap + Titan. Left click toggles the
 -- panel on both (family SOP); right click opens the mirror
--- menu (open panel + Show Meters + frequent ticks). Minimap hide tick lives in
+-- menu (Show Meters first + frequent ticks, no open-panel
+-- entry). Minimap hide tick lives in
 -- Settings only, never in either menu.
 
 local D = IDATA
@@ -33,9 +34,7 @@ function D.BrokerTooltipLines(clickLines)
 end
 
 local function MenuAction(entry)
-  if entry.kind == "open" or entry.kind == "meters" then
-    if D.TogglePanel then D.TogglePanel() end
-  elseif entry.kind == "meters" then
+  if entry.kind == "meters" then
     if D.ToggleMeter then D.ToggleMeter() end
   elseif entry.kind == "includePets" then
     D.SetIncludePets(not D.DB().includePets)
@@ -88,10 +87,9 @@ function D.ToggleBrokerMenu(anchor)
       local info = UIDropDownMenu_CreateInfo()
       info.text = entry.label
       info.checked = entry.selected
-      info.notCheckable = entry.kind == "open"
-        or entry.kind == "meters"
+      info.notCheckable = entry.kind == "meters"
       info.isNotRadio = true
-      info.keepShownOnClick = entry.kind ~= "open"
+      info.keepShownOnClick = true
       local e = entry
       info.func = function() MenuAction(e) end
       UIDropDownMenu_AddButton(info, level)
@@ -107,18 +105,12 @@ end
 local function PrepareTitanMenu()
   local addTitle = _G.TitanPanelRightClickMenu_AddTitle
   local addButton = _G.TitanPanelRightClickMenu_AddButton
-  local addCommand = _G.TitanPanelRightClickMenu_AddCommand
   if type(addTitle) == "function" then
     pcall(addTitle, NAME)
   end
   for _, entry in ipairs(MenuModel()) do
     local e = entry
-    if entry.kind == "open" then
-      if type(addCommand) == "function" then
-        pcall(addCommand, entry.label, NAME,
-          function() MenuAction(e) end)
-      end
-    elseif type(addButton) == "function" then
+    if type(addButton) == "function" then
       pcall(addButton, {
         text = entry.label,
         checked = entry.selected,

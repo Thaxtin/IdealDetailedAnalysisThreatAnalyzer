@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.7"
+D.VERSION = "0.4.8"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1401,14 +1401,15 @@ function D.SetAppearance(db, scope, key, value)
   return true
 end
 
--- Broker/minimap menu model (SOP section 17 mirror): open
--- entry plus frequent ticks, same order both surfaces.
+-- Broker/minimap menu model (SOP section 17 mirror):
+-- Show Meters leads (left click opens the panel, so no
+-- open entry here -- Thaxtin 2026-12-26), then frequent
+-- ticks, same order both surfaces.
 -- windows: saved states; opts: includePets, locked,
 -- metersShown (any window shown).
 function D.BrokerMenuModel(windows, opts)
   opts = type(opts) == "table" and opts or {}
-  local out = { { kind = "open", label = "Open the panel",
-    selected = false, enabled = true } }
+  local out = {}
   out[#out + 1] = { kind = "meters",
     label = "Show Meters",
     selected = opts.metersShown == true, enabled = true }

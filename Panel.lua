@@ -30,6 +30,9 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.8", "Right click leads with Show Meters now. "
+    .. "Open the panel is gone from the minimap and Titan "
+    .. "menus -- left click already opens the panel." },
   { "0.4.7", "Panel spacing fixed: the note under "
     .. "Appearance no longer overlaps the footer at the "
     .. "bottom of the Settings tab." },
