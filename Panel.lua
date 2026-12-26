@@ -30,6 +30,9 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.4", "The crossed-swords button icon is "
+    .. "smaller and centred, with the whole swords -- "
+    .. "tips, hilts and grips -- inside the rim." },
   { "0.4.3", "The crossed-swords button icon is "
     .. "re-cut again so the whole swords -- blade tips, "
     .. "hilts and grips -- sit centred inside the round "
