@@ -30,9 +30,12 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
-  { "0.4.10", "Menu ticks read clearly now: a gold "
-    .. "check in a box means on, an empty box means off "
-    .. "-- no more guessing at a little arrow. The plate "
+  { "0.4.11", "New Menu tick: Auto-Reset in Instance, "
+    .. "on by default. The meters reset themselves once "
+    .. "when you enter a dungeon or raid, same as the "
+    .. "Reset button. Untick it and your choice sticks; "
+    .. "a reload inside never wipes your run." },
+  { "0.4.10", "The plate "
     .. "features (crossed swords, holder name, threat %) "
     .. "and class icons are switched back on once, the "
     .. "way they were always meant to start; untick any "

@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.10 (plate defaults on, John Proof).
+-- Build 0.4.11 (auto-reset in instance option).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -24,6 +24,7 @@ local DEFAULTS = {
   roleOverride = "auto",
   includePets = false, -- 0.4.0: pets off by default
   locked = false,
+  autoResetInstance = true, -- 0.4.11: John Proof on
   classIcons = true,
   plateEmblem = true, plateHolder = true, platePct = true,
 }
@@ -76,6 +77,14 @@ function D.DB()
     db.plateEmblem, db.plateHolder, db.platePct = true, true, true
     db.classIcons = true
     db.plateDefaults0410 = true
+  end
+  -- One-time John Proof enable (0.4.11, Thaxtin "on by
+  -- default no?"): auto-reset starts on; a saved false
+  -- from before this ruling is indistinguishable from an
+  -- explicit off, so force on once -- later off sticks.
+  if not db.autoResetDefault0411 then
+    db.autoResetInstance = true
+    db.autoResetDefault0411 = true
   end
   -- Window migration: fresh/legacy starts with one window;
   -- existing saved windows (any count to twelve) normalized
@@ -179,6 +188,10 @@ function D.SetLocked(on)
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
 end
+function D.SetAutoResetInstance(on)
+  D.DB().autoResetInstance = on and true or false
+  if D.RefreshPanel then D.RefreshPanel() end
+end
 function D.TankTokens()
   if not tankTokens then BuildRoster() end
   return tankTokens
@@ -236,9 +249,29 @@ local function SafeRegister(event)
   pcall(ev.RegisterEvent, ev, event)
 end
 SafeRegister("PLAYER_LOGIN")
+SafeRegister("PLAYER_ENTERING_WORLD")
 SafeRegister("GROUP_ROSTER_UPDATE")
-ev:SetScript("OnEvent", function(_, event)
-  if event == "GROUP_ROSTER_UPDATE" then
+local wasInInstance = nil
+ev:SetScript("OnEvent", function(_, event, isInitial, isReload)
+  if event == "PLAYER_ENTERING_WORLD" then
+    -- Auto-reset (0.4.11): once per observed entry into an
+    -- instance, same Reset path as the button. Login or
+    -- reload already inside never resets (mid-run data
+    -- survives a reload); leaving re-arms the next entry.
+    local inInst = IsInInstance and IsInInstance() or false
+    if D.Readable(inInst) then
+      inInst = inInst and true or false
+    else
+      inInst = false
+    end
+    local doReset
+    doReset, wasInInstance = D.AutoResetDecision(
+      D.DB().autoResetInstance, wasInInstance, inInst,
+      isInitial, isReload)
+    if doReset and D.ResetMeterData then
+      D.ResetMeterData()
+    end
+  elseif event == "GROUP_ROSTER_UPDATE" then
     roster, tankTokens = nil, nil
   elseif event == "PLAYER_LOGIN" then
     D.DB()

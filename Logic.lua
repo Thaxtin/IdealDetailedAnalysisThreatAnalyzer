@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.10"
+D.VERSION = "0.4.11"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -333,6 +333,10 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   out[#out + 1] = { kind = "lock",
     label = "Lock Windows",
     selected = opts.locked == true, enabled = true }
+  out[#out + 1] = { kind = "autoReset",
+    label = "Auto-Reset in Instance",
+    selected = opts.autoResetInstance ~= false,
+    enabled = true }
   out[#out + 1] = { kind = "hideOOC",
     label = "Hide Out of Combat",
     selected = state.hideOOC == true, enabled = true }
@@ -774,6 +778,18 @@ function D.ResetMeter(api)
     return true
   end
   return false
+end
+-- Auto-reset decision (0.4.11): reset only on an observed
+-- outside -> inside transition with the tick on. Initial
+-- login and reload inside are not entries (wasInInstance
+-- simply adopts the current state). Returns doReset, newWas.
+function D.AutoResetDecision(enabled, was, isIn,
+    isInitial, isReload)
+  isIn = isIn and true or false
+  if isInitial or isReload or was == nil then
+    return false, isIn
+  end
+  return enabled == true and not was and isIn, isIn
 end
 D.METER_DEFAULT_W = 260
 D.METER_DEFAULT_ROWS = 5

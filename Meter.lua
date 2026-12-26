@@ -973,6 +973,7 @@ local function ToggleModeMenu(win)
     Enum and Enum.DamageMeterType or nil, #windows,
     { includePets = D.DB().includePets,
       locked = D.DB().locked,
+      autoResetInstance = D.DB().autoResetInstance,
       plateEmblem = D.DB().plateEmblem,
       plateHolder = D.DB().plateHolder,
       platePct = D.DB().platePct,
@@ -1015,6 +1016,11 @@ local function ToggleModeMenu(win)
             return
           elseif entry.kind == "lock" then
             D.SetLocked(not D.DB().locked)
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "autoReset" then
+            D.SetAutoResetInstance(
+              not D.DB().autoResetInstance)
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "plateEmblem"
