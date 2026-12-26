@@ -1,7 +1,8 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) panel:
 -- Settings / What's New / About tabs, Family Panel SOP dress
 -- (family-panel-sop-20261219.md, IRS/IDLE shipped patterns).
--- Every visible control wired. Hook unsettled: no tagline anywhere.
+-- Every visible control wired. Settled hook sits in
+-- About under the title only, never the banner.
 
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
@@ -33,6 +34,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.49", "Details! We don't need no stinking "
+    .. "details! The hook is settled and sits in "
+    .. "About under the title -- poking at the heavy "
+    .. "meters is half the fun." },
   { "0.4.48", "Menu marks are distinct now: sections "
     .. "fold with [+] and [-], and the chosen entry "
     .. "carries a star -- no more matching arrows for "
@@ -1247,10 +1252,10 @@ local function BuildPanel()
   end
 
   -- About (SOP section 9 shape, unpublished form): heading,
-  -- author, open line, licence, family list (published only,
-  -- canonical lines from the SOP), What's New pointer. No
-  -- one-liner (hook unsettled), no own CurseForge pointer
-  -- (joins at publish).
+  -- settled one-liner directly under the title, author, open
+  -- line, licence, family list (published only, canonical
+  -- lines from the SOP), What's New pointer. No own
+  -- CurseForge pointer (joins at publish).
   local about = TextPage(panel)
   pages.about = about
   do
@@ -1295,6 +1300,7 @@ local function BuildPanel()
     end
     Block("|cffffd200" .. D.FULL_NAME .. " (IDATA) v"
       .. D.VERSION .. "|r", "GameFontNormalLarge")
+    Block(D.HOOK)
     Block("Thaxtin, author of the Ideal addons")
     Block("Open with /idata, the minimap swords button, "
       .. "or the Titan Panel readout.")

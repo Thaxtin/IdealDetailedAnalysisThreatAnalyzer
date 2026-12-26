@@ -5,7 +5,10 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.48"
+D.VERSION = "0.4.49"
+-- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
+-- under the title and .toc Notes verbatim (house pattern).
+D.HOOK = "Details! We don't need no stinking details!"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
