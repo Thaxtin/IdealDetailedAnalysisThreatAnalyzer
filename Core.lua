@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.57 (first-publish What's New trim).
+-- Build 1.0.0 (first publish).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the default chat frame (publish shape).
 
@@ -44,31 +44,10 @@ end
 -- that table still gets its one migration. Legacy fields
 -- stay in the file, unread, after migration.
 local dbInitializedFor = nil
--- Rename copy-over (0.3.0, IOPEN pattern): settings saved under
--- the pre-rename SavedVariables global are deep-copied into the
--- new global once, only when the new one is still empty, so
--- window positions/modes survive the rename. The old global is
--- listed in the .toc so the client loads it, and is left
--- untouched (read-only fallback, never wiped or written).
--- This reference is the one allowed pre-rename remnant.
-local function DeepCopy(v)
-  if type(v) ~= "table" then return v end
-  local out = {}
-  for k, val in pairs(v) do out[DeepCopy(k)] = DeepCopy(val) end
-  return out
-end
 function D.DB()
   local db = IdealDetailedAnalysisThreatAnalyzerDB or {}
   IdealDetailedAnalysisThreatAnalyzerDB = db
   if dbInitializedFor == db then return db end
-  if next(db) == nil
-    and type(IdealGaugeForUnwantedAggroRiskAndDamageDB)
-      == "table" then
-    for k, v in pairs(
-      IdealGaugeForUnwantedAggroRiskAndDamageDB) do
-      db[k] = DeepCopy(v)
-    end
-  end
   for k, v in pairs(DEFAULTS) do
     if db[k] == nil then db[k] = v end
   end

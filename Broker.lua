@@ -28,7 +28,6 @@ function D.BrokerTooltipLines(clickLines)
       .. " (" .. D.DB().roleOverride .. ")" 
       .. "  Pets: " .. (D.DB().includePets and "shown"
         or "hidden"),
-    "Auto-hidden window? Right click: Show All Windows",
   }
   for _, line in ipairs(clickLines or {}) do
     lines[#lines + 1] = "|cff999999" .. line .. "|r"

@@ -8,6 +8,7 @@
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
 local minimapCheck, autoResetCheck, roleBtn
+local petsCheck, lockCheck
 local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
 local appearanceScope = "all" -- "all" or window index
@@ -34,50 +35,10 @@ local function ScopedLook()
   return D.AppearanceFor(D.DB(), appearanceScope)
 end
 
--- First-publish trim (0.4.57): players never saw the
--- pre-publish builds, so What's New opens with the
--- feature story, not the churn. History lives in
--- BUILD-NOTES.md at the desk.
+-- First publish (1.0.0): founding line only, publish
+-- date, no version entry (SOP section 11).
 local WHATS_NEW = {
-  { "0.4.57", "First release. Details! We don't need "
-    .. "no stinking details! IDATA is the light meter: "
-    .. "one window to start, sized for a party of five, "
-    .. "and Duplicate Window in its Menu for as many as "
-    .. "thirteen -- one per mode. Damage, DPS, Threat, "
-    .. "Healing, HPS, Absorbs, Interrupts, Dispels, "
-    .. "Damage Taken, Avoidable Damage Taken, Deaths, "
-    .. "Enemy Damage Taken and Loot Rolls, Current fight "
-    .. "or Overall. Deaths counts per player, in combat "
-    .. "too, and a hunter's Feign Death is not a death. "
-    .. "Loot Rolls logs who picked Need, Greed or Pass, "
-    .. "what they rolled, and who won." },
-  { "0.4.57", "Threat lives on the nameplates too: "
-    .. "your threat % and who the mob is attacking beside "
-    .. "every enemy plate, and crossed swords above it -- "
-    .. "yellow when you are closing on the tank, red once "
-    .. "it is on you, nothing while you are safe. Role is "
-    .. "detected for you (tank, healer or DPS) and can be "
-    .. "set by hand at the top of any window's Menu. "
-    .. "Warning bells for yellow and red are in Settings, "
-    .. "off by default -- Auction Bell and Alarm Bell if "
-    .. "you tick them on." },
-  { "0.4.57", "Windows snap together on any side, "
-    .. "resize together while connected, scroll when rows "
-    .. "overflow, and can hide out of combat or while solo. "
-    .. "Appearance -- font, size, background, bars, bar "
-    .. "height -- lives in Settings, for all windows or one "
-    .. "at a time, with a Test Display tick to judge it on "
-    .. "sample rows. Meters reset from any window, "
-    .. "automatically on entering an instance if you leave "
-    .. "that tick on, and a fail-safe RESET in Settings "
-    .. "returns everything to fresh-install defaults." },
-  { "0.4.57", "Honest limits, in plain words: in "
-    .. "dungeons the game seals class colours, so holder "
-    .. "names beside the threat % show grey there. Pet "
-    .. "damage the game folds into the owner's row cannot "
-    .. "be separated back out. Deaths already counted "
-    .. "before a Reset cannot be unpicked. Everything else "
-    .. "starts switched on -- no setup needed." },
+  "Published December 26, 2026",
 }
 
 -- SOP section 7 house kit.
@@ -349,6 +310,12 @@ function D.RefreshPanel()
     autoResetCheck:SetChecked(
       D.DB().autoResetInstance ~= false)
   end
+  if petsCheck then
+    petsCheck:SetChecked(D.DB().includePets == true)
+  end
+  if lockCheck then
+    lockCheck:SetChecked(D.DB().locked == true)
+  end
   if roleBtn then
     roleBtn:SetText("Role: " .. D.DB().roleOverride)
   end
@@ -578,6 +545,30 @@ local function BuildPanel()
     D.SetAutoResetInstance(
       self:GetChecked() and true or false)
   end)
+  -- Settings mirrors (SOP section 17): Include Pets and
+  -- Lock Windows also live in menus; panel carries them.
+  petsCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  petsCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -30)
+  local petsLabel = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  petsLabel:SetPoint("LEFT", petsCheck, "RIGHT", 4, 0)
+  petsLabel:SetText("Include Pets")
+  petsLabel:SetTextColor(0.92, 0.90, 0.84)
+  petsCheck:SetScript("OnClick", function(self)
+    D.SetIncludePets(self:GetChecked() and true or false)
+  end)
+  lockCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  lockCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -54)
+  local lockLabel = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  lockLabel:SetPoint("LEFT", lockCheck, "RIGHT", 4, 0)
+  lockLabel:SetText("Lock Windows")
+  lockLabel:SetTextColor(0.92, 0.90, 0.84)
+  lockCheck:SetScript("OnClick", function(self)
+    D.SetLocked(self:GetChecked() and true or false)
+  end)
   -- Fail-safe RESET (0.4.24, Thaxtin): top right, clear
   -- of every routine control, red label so it never
   -- reads as one. Confirm popup before anything wipes.
@@ -677,6 +668,17 @@ local function BuildPanel()
   showAllBtn:SetScript("OnClick", function()
     if D.ShowAllWindows then D.ShowAllWindows() end
   end)
+  -- Settings mirror of the right-click Default Window
+  -- Size action (all windows), SOP section 17.
+  local defaultSizeBtn = HouseButton(settings,
+    "Default Window Size", 144, 24)
+  defaultSizeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    384, -312)
+  defaultSizeBtn:SetScript("OnClick", function()
+    if D.DefaultAllMeterWindowSizes then
+      D.DefaultAllMeterWindowSizes()
+    end
+  end)
   opacitySlider:SetScript("OnValueChanged", function(self, value)
     if self._syncing then return end
     D.DB().meterOpacity = D.ClampOpacity(value / 100)
@@ -688,7 +690,7 @@ local function BuildPanel()
   local opacityHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
   opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -312)
-  opacityHelp:SetWidth(484)
+  opacityHelp:SetWidth(340)
   opacityHelp:SetJustifyH("LEFT")
   opacityHelp:SetTextColor(0.70, 0.64, 0.55)
   opacityHelp:SetText("0% is fully transparent. Functional "
@@ -922,16 +924,14 @@ local function BuildPanel()
     .. "red lost). Sound delay quiets both bells.")
 
   -- What's New (SOP section 11): version landmark gold, body
-  -- cream, last five. Pre-publish POC: entries ride until the
-  -- publish trim (flagged in BUILD-NOTES).
+  -- cream, last five.
   local wn = TextPage(panel)
   pages.whatsnew = wn
   do
     local parts = {}
     for i, entry in ipairs(WHATS_NEW) do
       if i > 5 then break end
-      parts[#parts + 1] = "|cffffd200" .. entry[1] .. "|r  "
-        .. entry[2]
+      parts[#parts + 1] = entry
     end
     local fs = wn.child:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
@@ -993,15 +993,12 @@ local function BuildPanel()
       y = y + 16 + 14
       return eb
     end
-    Block("|cffffd200" .. D.FULL_NAME .. " (IDATA) v"
+    Block("|cffffd200" .. D.FULL_NAME .. " v"
       .. D.VERSION .. "|r", "GameFontNormalLarge")
     Block(D.HOOK)
     Block("Thaxtin, author of the Ideal addons")
     Block("Open with /idata, the minimap swords button, "
       .. "or the Titan Panel readout.")
-    Block("Role Auto detects tank, healer or damage dealer. "
-      .. "Tank swords invert; healer and DPS swords warn "
-      .. "yellow when insecure and red when aggro is yours.")
     Block("MIT License — Copyright (c) 2026 Thaxtin")
     Block("|cffffd200Other Ideal addons:|r")
     CopyBlock("https://www.curseforge.com/members/IdealThaxtin")
