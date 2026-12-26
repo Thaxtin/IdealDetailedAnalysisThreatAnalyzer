@@ -1499,7 +1499,7 @@ local function ToggleModeMenu(win)
   menuOwner = win
   RefreshState(win)
   -- Menu model from Logic (0.2.0): Mode entries then Session
-  -- entries, current choices checked with ">", session greyed
+  -- entries, current choices starred, session greyed
   -- in Threat (which ignores it). One click each, John Proof.
   local model = D.MenuModel(win.state,
     Enum and Enum.DamageMeterType or nil, #windows,
@@ -1525,10 +1525,10 @@ local function ToggleModeMenu(win)
         btn:SetScript("OnClick", nil)
       elseif entry.kind == "section" then
         -- Collapsible category (0.4.42): gold heading,
-        -- v open / > closed, click folds or unfolds and
+        -- [-] open / [+] closed, click folds or unfolds and
         -- the menu reopens in place at its new height.
         btn:EnableMouse(true)
-        btn.label:SetText((entry.open and "v " or "> ")
+        btn.label:SetText(D.MenuSectionMarker(entry.open)
           .. entry.label)
         btn.label:SetTextColor(0.83, 0.69, 0.22)
         btn:SetScript("OnClick", function()
@@ -1540,7 +1540,7 @@ local function ToggleModeMenu(win)
         end)
       else
         btn:EnableMouse(true)
-        btn.label:SetText((entry.selected and "> " or "  ")
+        btn.label:SetText(D.MenuSelectedMarker(entry.selected)
           .. entry.label)
         if not entry.enabled then
           btn.label:SetTextColor(0.45, 0.45, 0.45)

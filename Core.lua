@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.47 (Settings at bottom of Menu).
+-- Build 0.4.48 (distinct Menu markers).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 

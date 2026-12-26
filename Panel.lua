@@ -33,6 +33,10 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.48", "Menu marks are distinct now: sections "
+    .. "fold with [+] and [-], and the chosen entry "
+    .. "carries a star -- no more matching arrows for "
+    .. "selected and collapsed." },
   { "0.4.47", "Settings sits at the bottom of every "
     .. "window's Menu now, below Role and the Modes, "
     .. "Plates and Window sections. Role stays at the "

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.47"
+D.VERSION = "0.4.48"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -472,6 +472,17 @@ function D.ToggleMenuSection(db, key)
     end
   end
   return nil
+end
+-- Distinct Menu markers (0.4.48, Thaxtin 06:31 EST):
+-- the selected-entry arrow and collapse arrow read as
+-- the same mark. Sections now use bracketed +/- and
+-- selected entries a star -- plain ASCII, safe in the
+-- client font (the check glyph was dropped in 0.1.5).
+function D.MenuSectionMarker(open)
+  return open and "[-] " or "[+] "
+end
+function D.MenuSelectedMarker(selected)
+  return selected and "* " or "  "
 end
 
 -- Window Menu model (0.2.0, ForeverMeter header shape): mode and
