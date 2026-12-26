@@ -31,6 +31,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.16", "The locked-window lock is big now -- "
+    .. "no magnifying glass needed. It sits in the "
+    .. "bottom-right corner at full size whenever "
+    .. "windows are locked; unlock and the resize grip "
+    .. "comes back." },
   { "0.4.15", "Test Display tick in Settings, under "
     .. "Appearance: one tick fills every window with "
     .. "sample rows -- names, class icons, values -- so "

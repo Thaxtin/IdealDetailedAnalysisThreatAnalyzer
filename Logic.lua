@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.15"
+D.VERSION = "0.4.16"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1312,7 +1312,7 @@ function D.WindowVisible(state, inCombat, inGroup,
   return true
 end
 
--- Test Display sample rows (0.4.15, Thaxtin: "test
+-- Test Display sample rows (0.4.16, Thaxtin: "test
 -- display in settings panel for all windows", "one tick
 -- box"): pure fake data so appearance can be judged
 -- without combat. Clearly sample names, varied classes

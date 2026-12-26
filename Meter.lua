@@ -1547,20 +1547,31 @@ BuildWindow = function(index)
   win.grip = grip
 
   -- Locked indicator (0.4.12, Thaxtin 02:59 EST): when
-  -- locked the resize grip disappears, so a little lock
-  -- sits in its corner instead -- locked reads at a
-  -- glance, corner never looks broken/empty. Shown only
-  -- while locked (ApplyAppearance), all windows.
+  -- locked the resize grip disappears, so a lock sits in
+  -- its corner instead -- locked reads at a glance,
+  -- corner never looks broken/empty. Shown only while
+  -- locked (ApplyAppearance), all windows.
+  -- Size (0.4.16, Thaxtin 03:10 EST): the 14px version
+  -- was a speck -- LockButton-Locked-Up is mostly
+  -- transparent padding, glyph only the middle ~half.
+  -- Crop texcoords to the glyph and size 26px (about
+  -- ten times the old visible glyph area, header-height
+  -- plus), full alpha on a dark backing so it reads on
+  -- a transparent body. Unmistakable, not subtle.
   local lockIcon = CreateFrame("Frame", nil, frame)
-  lockIcon:SetSize(14, 14)
+  lockIcon:SetSize(26, 26)
   lockIcon:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT",
-    -2, 2)
+    -1, 1)
   lockIcon:SetFrameLevel(frame:GetFrameLevel() + 10)
-  lockIcon:SetAlpha(0.9)
+  lockIcon:SetAlpha(1)
+  local lockBg = lockIcon:CreateTexture(nil, "BACKGROUND")
+  lockBg:SetAllPoints(lockIcon)
+  lockBg:SetColorTexture(0, 0, 0, 0.55)
   local lockTex = lockIcon:CreateTexture(nil, "OVERLAY")
   lockTex:SetAllPoints(lockIcon)
   lockTex:SetTexture(
     "Interface\\Buttons\\LockButton-Locked-Up")
+  lockTex:SetTexCoord(0.20, 0.80, 0.16, 0.84)
   lockIcon:EnableMouse(true)
   lockIcon:SetScript("OnEnter", function(self)
     if GameTooltip then
