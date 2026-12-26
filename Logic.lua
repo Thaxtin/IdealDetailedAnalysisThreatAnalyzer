@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.8"
+D.VERSION = "0.4.9"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -87,18 +87,23 @@ end
 
 -- Role ladder: manual override > assigned role / MAINTANK >
 -- tank form/aura > cached last-known > dps.
--- signals: override ("auto"|"tank"|"dps"), assigned ("TANK"|"DAMAGER"|
+-- signals: override ("auto"|"tank"|"healer"|"dps"), assigned ("TANK"|"DAMAGER"|
 -- "HEALER"|"NONE"|nil when secret/unreadable), maintank (bool|nil),
--- formTank (bool|nil), auraTank (bool|nil), cached ("tank"|"dps"|nil).
--- Returns role ("tank"|"dps"), source string.
+-- formTank (bool|nil), auraTank (bool|nil), cached ("tank"|"healer"|"dps"|nil).
+-- Returns role ("tank"|"healer"|"dps"), source string. Healer
+-- emblem logic matches DPS: aggro is bad (yellow insecure, red held).
 function D.ResolveRole(signals)
   signals = signals or {}
   if signals.override == "tank" then return "tank", "override" end
+  if signals.override == "healer" then return "healer", "override" end
   if signals.override == "dps" then return "dps", "override" end
   if signals.assigned == "TANK" or signals.maintank then
     return "tank", "assigned"
   end
-  if signals.assigned == "DAMAGER" or signals.assigned == "HEALER" then
+  if signals.assigned == "HEALER" then
+    return "healer", "assigned"
+  end
+  if signals.assigned == "DAMAGER" then
     return "dps", "assigned"
   end
   if signals.formTank or signals.auraTank then
@@ -107,7 +112,8 @@ function D.ResolveRole(signals)
   if signals.formTank == false and signals.auraTank == false then
     return "dps", "form"
   end
-  if signals.cached == "tank" or signals.cached == "dps" then
+  if signals.cached == "tank" or signals.cached == "healer"
+    or signals.cached == "dps" then
     return signals.cached, "cached"
   end
   return "dps", "default"
@@ -719,11 +725,13 @@ function D.MeterRowAt(countRows, sources, i, scroll,
 end
 
 function D.ValidRoleOverride(r)
-  return r == "auto" or r == "tank" or r == "dps"
+  return r == "auto" or r == "tank" or r == "healer"
+    or r == "dps"
 end
 function D.NextRoleOverride(r)
   if r == "auto" then return "tank" end
-  if r == "tank" then return "dps" end
+  if r == "tank" then return "healer" end
+  if r == "healer" then return "dps" end
   return "auto"
 end
 

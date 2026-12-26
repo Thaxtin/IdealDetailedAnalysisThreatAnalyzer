@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.8 (right-click menu leads with Show Meters).
+-- Build 0.4.9 (healer role).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -247,7 +247,7 @@ SlashCmdList.IDATA = function(msg)
   if msg == "meter" then
     if D.ToggleMeter then D.ToggleMeter() end
   elseif msg == "role auto" or msg == "role tank"
-    or msg == "role dps" then
+    or msg == "role healer" or msg == "role dps" then
     D.DB().roleOverride = msg:sub(6)
     D.Print("role override: " .. D.DB().roleOverride)
     if D.RefreshPlates then D.RefreshPlates() end
@@ -262,7 +262,7 @@ SlashCmdList.IDATA = function(msg)
       .. (D.DB().locked and "on" or "off"))
   elseif msg == "help" then
     D.Print("/idata panel, /idata meter, /idata pets, "
-      .. "/idata lock, /idata role auto|tank|dps")
+      .. "/idata lock, /idata role auto|tank|healer|dps")
   else
     if D.TogglePanel then D.TogglePanel() end
   end

@@ -30,6 +30,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.9", "Healer is a role now. Auto detects a "
+    .. "healer from your group role, and the Role button "
+    .. "and Menu cycle Auto, Tank, Healer, DPS. For a "
+    .. "healer aggro is bad, same as DPS: yellow swords "
+    .. "mean insecure, red means it is on you." },
   { "0.4.8", "Right click leads with Show Meters now. "
     .. "Open the panel is gone from the minimap and Titan "
     .. "menus -- left click already opens the panel." },
@@ -542,8 +547,10 @@ local function BuildPanel()
   roleHelp:SetWidth(484)
   roleHelp:SetJustifyH("LEFT")
   roleHelp:SetTextColor(0.92, 0.90, 0.84)
-  roleHelp:SetText("Auto detects tank or damage dealer from your "
-    .. "group role, stance and form. Pick Tank or DPS to force it.")
+  roleHelp:SetText("Auto detects tank, healer or damage dealer "
+    .. "from your group role, stance and form. Pick Tank, "
+    .. "Healer or DPS to force it. Healers warn like DPS: "
+    .. "aggro is bad.")
 
   SectionHead(settings, "METER", -178)
   -- One tick per window, up to twelve in three columns: the
@@ -770,6 +777,9 @@ local function BuildPanel()
     Block("Thaxtin, author of the Ideal addons")
     Block("Open with /idata, the minimap swords button, "
       .. "or the Titan Panel readout.")
+    Block("Role Auto detects tank, healer or damage dealer. "
+      .. "Tank swords invert; healer and DPS swords warn "
+      .. "yellow when insecure and red when aggro is yours.")
     Block("MIT License — Copyright (c) 2026 Thaxtin")
     Block("|cffffd200Other Ideal addons:|r")
     CopyBlock("https://www.curseforge.com/members/IdealThaxtin")
