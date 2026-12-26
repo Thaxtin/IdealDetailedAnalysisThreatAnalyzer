@@ -6,9 +6,18 @@
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
 local minimapCheck, roleBtn
-local windowChecks, opacitySlider, opacityValue = {}, nil, nil
+local windowChecks, windowLabels = {}, {}
+local opacitySlider, opacityValue = nil, nil
 
 local WHATS_NEW = {
+  { "0.3.1", "One meter window to start now, and as many "
+    .. "as you want: pick Duplicate Window in any window's "
+    .. "Menu and a copy appears beside it, same mode and "
+    .. "size -- set it to whatever you like, up to twelve "
+    .. "windows, one per mode. The X removes a window; the "
+    .. "last window's X just hides it, and Settings ticks "
+    .. "bring any window back. Windows you already placed "
+    .. "stay exactly as they were." },
   { "0.3.0", "Renamed to Ideal Detailed Analysis & Threat "
     .. "Analyzer (IDATA) -- the old name already belonged to "
     .. "another addon. Same meter, plate read and warning "
@@ -279,8 +288,18 @@ function D.RefreshPanel()
   if roleBtn then
     roleBtn:SetText("Role: " .. D.DB().roleOverride)
   end
-  for i, check in pairs(windowChecks) do
-    check:SetChecked(D.DB().windows[i].shown ~= false)
+  local wins = D.DB().windows
+  for i, check in ipairs(windowChecks) do
+    if wins[i] then
+      check:Show()
+      windowLabels[i]:Show()
+      check:SetChecked(wins[i].shown ~= false)
+      windowLabels[i]:SetText(i .. ". "
+        .. D.ModeLabel(wins[i].mode))
+    else
+      check:Hide()
+      windowLabels[i]:Hide()
+    end
   end
   if opacitySlider then
     local pct = math.floor(D.ClampOpacity(D.DB().meterOpacity)
@@ -425,19 +444,25 @@ local function BuildPanel()
   roleHelp:SetText("Auto detects tank or damage dealer from your "
     .. "group role, stance and form. Pick Tank or DPS to force it.")
 
-  SectionHead(settings, "METER", -196)
-  -- One tick per window: the John Proof way back for a window
-  -- closed with its X. Modes named so the ticks read true.
-  for i = 1, 2 do
+  SectionHead(settings, "METER", -178)
+  -- One tick per window, up to twelve in three columns: the
+  -- John Proof way back for a hidden window. Mode named so
+  -- the ticks read true; unused ticks hide (RefreshPanel).
+  for i = 1, D.MAX_WINDOWS do
+    local col = (i - 1) % 3
+    local row = math.floor((i - 1) / 3)
     local check = CreateFrame("CheckButton", nil, settings,
       "UICheckButtonTemplate")
-    check:SetPoint("TOPLEFT", settings, "TOPLEFT", 24,
-      -220 - (i - 1) * 28)
+    check:SetPoint("TOPLEFT", settings, "TOPLEFT",
+      24 + col * 168, -196 - row * 20)
     local label = settings:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
     label:SetPoint("LEFT", check, "RIGHT", 4, 0)
     label:SetTextColor(0.92, 0.90, 0.84)
-    label:SetText("Show meter window " .. i)
+    label:SetWidth(118)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
+    label:SetText(i .. ".")
     check:SetScript("OnClick", function(self)
       if D.SetMeterWindowShown then
         D.SetMeterWindowShown(i,
@@ -445,10 +470,11 @@ local function BuildPanel()
       end
     end)
     windowChecks[i] = check
+    windowLabels[i] = label
   end
   local opacityLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
-  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -282)
+  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -272)
   opacityLabel:SetTextColor(0.92, 0.90, 0.84)
   opacityLabel:SetText("Meter background opacity")
   opacityValue = settings:CreateFontString(nil, "OVERLAY",
@@ -459,7 +485,7 @@ local function BuildPanel()
     "BackdropTemplate")
   opacitySlider:SetOrientation("HORIZONTAL")
   opacitySlider:SetSize(220, 16)
-  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -304)
+  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -292)
   HouseBackdrop(opacitySlider, 0.10, 0.08, 0.06)
   opacitySlider:SetMinMaxValues(0, 100)
   opacitySlider:SetValueStep(5)
@@ -479,12 +505,12 @@ local function BuildPanel()
   end)
   local opacityHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
-  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -326)
+  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -312)
   opacityHelp:SetWidth(484)
   opacityHelp:SetJustifyH("LEFT")
   opacityHelp:SetTextColor(0.70, 0.64, 0.55)
-  opacityHelp:SetText("0% is fully transparent. Applies to both "
-    .. "meter windows; bars and titles stay readable.")
+  opacityHelp:SetText("0% is fully transparent, every window. "
+    .. "Duplicate Window lives in each window's Menu.")
 
   -- What's New (SOP section 11): version landmark gold, body
   -- cream, last five. Pre-publish POC: entries ride until the

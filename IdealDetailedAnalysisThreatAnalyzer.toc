@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Ideal Detailed Analysis & Threat Analyzer (IDATA)
-## Notes: Two transparent, resizable meter windows: damage, DPS, healing, threat and more, threat % and who the mob is attacking beside every enemy nameplate, warning icon above the mob. /idata
+## Notes: Transparent, resizable meter windows you can duplicate up to twelve: damage, DPS, healing, threat and more, threat % and who the mob is attacking beside every enemy nameplate, warning icon above the mob. /idata
 ## Author: Thaxtin
-## Version: 0.3.0
+## Version: 0.3.1
 ## IconTexture: Interface\AddOns\IdealDetailedAnalysisThreatAnalyzer\IdealSeal
 ## SavedVariables: IdealDetailedAnalysisThreatAnalyzerDB, IdealGaugeForUnwantedAggroRiskAndDamageDB
 Logic.lua

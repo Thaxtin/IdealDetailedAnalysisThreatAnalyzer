@@ -1,5 +1,6 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) meter leg:
--- two windows, transparent and resizable (0.1.3, Thaxtin), every
+-- duplicate windows up to twelve (0.3.1; fresh install one),
+-- transparent and resizable (0.1.3, Thaxtin), every
 -- mode Blizzard offers plus Threat (0.1.2), Current / Overall
 -- sessions per window. Blizzard modes from C_DamageMeter (server
 -- numbers, blind sinks in combat, API order kept, enum
@@ -8,7 +9,9 @@
 -- secret. No libraries, no breakdowns, no third window.
 
 local D = IDATA
-local windows = {} -- [1], [2] window objects
+local windows = {} -- window objects, parallel to db.windows
+local BuildWindow, ScreenSize -- forward declarations
+local frameSerial = 0 -- unique frame names across remove/add
 local modeMenu, menuBtns, menuOwner
 local dirty = true
 -- Death identity cache (0.2.8): session-only, cleared on
@@ -623,8 +626,9 @@ function D.ResetMeterData()
 end
 D.RefreshMeter = function() dirty = true end
 
--- Show/hide one window (Settings ticks, close X). Persisted, so
--- a closed window stays closed across relog until ticked back.
+-- Show/hide one window (Settings ticks, last window's X).
+-- Persisted, so a closed window stays closed across relog
+-- until ticked back.
 function D.SetMeterWindowShown(index, shown)
   if not windows[index] then D.InitMeter() end
   local win = windows[index]
@@ -649,12 +653,70 @@ function D.MeterWindowMode(index)
   return state and state.mode or "damage"
 end
 
--- /idata meter + minimap: toggle both together.
+-- /idata meter + minimap: toggle all together.
 function D.ToggleMeter()
   if not windows[1] then D.InitMeter() end
   local shown = D.NextBothShown(D.DB().windows)
-  for i = 1, 2 do D.SetMeterWindowShown(i, shown) end
+  for i = 1, #windows do D.SetMeterWindowShown(i, shown) end
   dirty = true
+end
+
+function D.MeterWindowCount()
+  return #D.DB().windows
+end
+
+-- Duplicate Window (0.3.1): copy state in Logic, build the
+-- new frame offset from the original, cap twelve.
+function D.DuplicateMeterWindow(index)
+  if not windows[1] then D.InitMeter() end
+  local src = windows[index]
+  if not src then return false end
+  local copy = D.DuplicateWindow(D.DB().windows, index)
+  if not copy then return false end
+  local newIndex = #D.DB().windows
+  -- Offset from the original's live point (saved point may be
+  -- nil on a default-anchored window).
+  local left, top = src.frame:GetLeft(), src.frame:GetTop()
+  if left and top then
+    local sw, sh = ScreenSize()
+    copy.x, copy.y = D.ClampRectToScreen(left + 24, top - 24,
+      copy.w or D.METER_DEFAULT_W,
+      copy.h or D.METER_DEFAULT_H, sw, sh)
+  end
+  windows[newIndex] = BuildWindow(newIndex)
+  PositionWindows()
+  dirty = true
+  Render(windows[newIndex])
+  if D.RefreshPanel then D.RefreshPanel() end
+  return true
+end
+
+-- X removes the window (0.3.1); the last window's X hides it
+-- instead, recoverable from Settings/minimap. Anchors to a
+-- removed window detach in Logic; survivors reindex.
+function D.RemoveMeterWindow(index)
+  if not windows[1] then D.InitMeter() end
+  local win = windows[index]
+  if not win then return false end
+  if #windows <= 1 then
+    D.SetMeterWindowShown(index, false)
+    return true
+  end
+  if modeMenu and menuOwner == win then modeMenu:Hide() end
+  if not D.RemoveWindow(D.DB().windows, index) then
+    return false
+  end
+  win.frame:Hide()
+  table.remove(windows, index)
+  for i, w in ipairs(windows) do
+    w.index = i
+    RefreshState(w)
+  end
+  PositionWindows()
+  dirty = true
+  RenderAll()
+  if D.RefreshPanel then D.RefreshPanel() end
+  return true
 end
 
 -- Solid dark own mode menu (family menu shape: black background,
@@ -675,7 +737,7 @@ local function BuildModeMenu()
   modeMenu:EnableMouse(true)
   menuBtns = {}
   -- Pool: Mode header + every mode + Session header + 2 sessions.
-  for i = 1, #D.MODES + 4 do
+  for i = 1, #D.MODES + 6 do
     local btn = CreateFrame("Button", nil, modeMenu)
     btn:SetSize(196, 18)
     btn:SetPoint("TOPLEFT", modeMenu, "TOPLEFT", 4,
@@ -706,7 +768,7 @@ local function ToggleModeMenu(win)
   -- entries, current choices checked with ">", session greyed
   -- in Threat (which ignores it). One click each, John Proof.
   local model = D.MenuModel(win.state,
-    Enum and Enum.DamageMeterType or nil)
+    Enum and Enum.DamageMeterType or nil, #windows)
   for i, btn in ipairs(menuBtns) do
     local entry = model[i]
     if entry then
@@ -729,6 +791,11 @@ local function ToggleModeMenu(win)
         end
         btn:SetScript("OnClick", function()
           if not entry.enabled then return end
+          if entry.kind == "duplicate" then
+            modeMenu:Hide()
+            D.DuplicateMeterWindow(win.index)
+            return
+          end
           local fresh = RefreshState(win)
           if entry.kind == "mode" then
             fresh.mode = entry.key
@@ -751,24 +818,24 @@ local function ToggleModeMenu(win)
   modeMenu:Show()
 end
 
--- Default anchors: side by side, bottom-right of centre.
-local DEFAULT_OFFSET = { { 40, -40 }, { 302, -40 } }
+-- Default anchor: bottom-right of centre, cascading so
+-- duplicates never stack exactly.
 
 -- Snap anchor seat lives in Logic (D.SnapAnchorPoint, FM
 -- ANCHOR_POINTS shape): a snapped follower anchors to the
 -- parent FRAME flush with the 2px gap, so dragging the parent
 -- carries it; dragging the follower detaches it.
 
-local function ScreenSize()
+ScreenSize = function()
   return UIParent:GetWidth(), UIParent:GetHeight()
 end
 
--- Place one window from its saved state: snapped to the other
--- window when its anchor is valid, else its absolute point,
--- else the default side-by-side anchor.
+-- Place one window from its saved state: snapped to its
+-- anchor window when valid, else its absolute point, else
+-- the default cascading anchor.
 local function PositionWindow(win)
   local state = RefreshState(win)
-  local other = windows[3 - win.index]
+  local other = state.anchor and windows[state.anchor.to]
   win.frame:ClearAllPoints()
   if state.anchor and other
     and D.AnchorValid(D.DB().windows, win.index) then
@@ -778,9 +845,9 @@ local function PositionWindow(win)
     win.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
       state.x, state.y)
   else
-    local off = DEFAULT_OFFSET[win.index]
+    local step = (win.index - 1) % 6
     win.frame:SetPoint("TOPLEFT", UIParent, "CENTER",
-      off[1], off[2])
+      40 + step * 24, -40 - step * 24)
   end
 end
 local function PositionWindows()
@@ -794,20 +861,26 @@ local function SavePoint(win, x, y)
   fresh.x, fresh.y = x, y
 end
 
--- Dropped near the other window's edge: snap to it, any of
--- the four sides (0.2.1 widened catch). Returns true when
--- snapped.
+-- Dropped near another window's edge: snap to the nearest,
+-- any of the four sides (0.2.1 widened catch, 0.3.1 many
+-- windows). Returns true when snapped.
 local function TrySnap(win)
-  local other = windows[3 - win.index]
-  if not other or not other.frame:IsShown() then return false end
-  local f, o = win.frame, other.frame
-  local side = D.SnapSide(
-    { f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom() },
-    { o:GetLeft(), o:GetRight(), o:GetTop(), o:GetBottom() },
-    D.SNAP_THRESHOLD, D.SNAP_ALIGN)
-  if not side then return false end
+  local f = win.frame
+  local rect = { f:GetLeft(), f:GetRight(),
+    f:GetTop(), f:GetBottom() }
+  local others = {}
+  for _, other in ipairs(windows) do
+    if other ~= win and other.frame:IsShown() then
+      local o = other.frame
+      others[#others + 1] = { index = other.index,
+        rect = { o:GetLeft(), o:GetRight(),
+          o:GetTop(), o:GetBottom() } }
+    end
+  end
+  local to, side = D.BestSnap(rect, others)
+  if not to then return false end
   local fresh = RefreshState(win)
-  fresh.anchor = { to = other.index, side = side }
+  fresh.anchor = { to = to, side = side }
   if not D.AnchorValid(D.DB().windows, win.index) then
     fresh.anchor = nil
     return false
@@ -815,17 +888,19 @@ local function TrySnap(win)
   return true
 end
 
-local function BuildWindow(index)
+BuildWindow = function(index)
   local state = D.DB().windows[index]
-  local frame = CreateFrame("Frame", "IDATAMeter" .. index,
+  frameSerial = frameSerial + 1
+  local frame = CreateFrame("Frame",
+    "IDATAMeter" .. frameSerial,
     UIParent, "BackdropTemplate")
   local w, h = D.ClampMeterSize(state.w, state.h)
   state.w, state.h = w, h
   local fresh = FreshState(index)
   fresh.w, fresh.h = w, h
   frame:SetSize(w, h)
-  -- Positioned by PositionWindows once both windows exist (a
-  -- snapped window anchors to the other window's frame).
+  -- Positioned by PositionWindows once windows exist (a
+  -- snapped window anchors to its parent window's frame).
   frame:SetBackdrop({
     bgFile = "Interface\\Buttons\\WHITE8X8",
     edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
@@ -862,8 +937,9 @@ local function BuildWindow(index)
   -- Own unprotected frames: move/resize work in combat.
   -- Dragging a snapped follower detaches it; dragging the
   -- parent carries the follower via its frame anchor.
+  local win -- forward: handlers read win.index live, so a
+  -- removal shifting indices never orphans a handler
   local function OnHeaderDragStart()
-    local win = windows[index]
     if win and D.DragDetach(RefreshState(win)) then
       local x, y = frame:GetLeft(), frame:GetTop()
       if x and y then
@@ -876,7 +952,6 @@ local function BuildWindow(index)
   local function OnHeaderDragStop()
     frame:StopMovingOrSizing()
     if frame.SetUserPlaced then frame:SetUserPlaced(false) end
-    local win = windows[index]
     if not win then return end
     local x, y = frame:GetLeft(), frame:GetTop()
     if x and y then
@@ -898,7 +973,7 @@ local function BuildWindow(index)
     dirty = true
   end
 
-  local win = {
+  win = {
     index = index, state = state, frame = frame,
     rows = {}, visibleRows = D.METER_DEFAULT_ROWS,
     scroll = 0, totalRows = 0, rowExtra = 0,
@@ -925,8 +1000,9 @@ local function BuildWindow(index)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:SetText("Drag to move")
       GameTooltip:AddLine(
-        "Menu picks the mode and session. Drag against the "
-        .. "other window to snap them together.", 0.9, 0.9, 0.9)
+        "Menu picks the mode and session, or duplicates "
+        .. "this window. Drag against another window to "
+        .. "snap them together.", 0.9, 0.9, 0.9)
       GameTooltip:Show()
     end
   end)
@@ -961,7 +1037,7 @@ local function BuildWindow(index)
   local close = HeaderButton("X", D.METER_CLOSE_W)
   close:SetPoint("RIGHT", header, "RIGHT", -2, 0)
   close:SetScript("OnClick", function()
-    D.SetMeterWindowShown(index, false)
+    D.RemoveMeterWindow(win.index)
   end)
   -- Reset beside Menu (0.2.2, peer 38x14; order Menu, Reset,
   -- X -- X stays far right). Honest tooltip: the reset is
@@ -976,7 +1052,7 @@ local function BuildWindow(index)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:SetText("Reset meter data")
       GameTooltip:AddLine(
-        "Clears current and overall, both windows.",
+        "Clears current and overall, every window.",
         0.9, 0.9, 0.9)
       GameTooltip:Show()
     end
@@ -1124,7 +1200,7 @@ local function BuildWindow(index)
   ApplyOpacity(win)
   Layout(win)
   if state.shown ~= false then
-    frame:Show() -- John Proof default: both on, zero setup
+    frame:Show() -- John Proof default: on, zero setup
   else
     frame:Hide()
   end
@@ -1133,8 +1209,9 @@ end
 
 function D.InitMeter()
   if windows[1] then return end
-  windows[1] = BuildWindow(1)
-  windows[2] = BuildWindow(2)
+  for i = 1, #D.DB().windows do
+    windows[i] = BuildWindow(i)
+  end
   PositionWindows() -- saved points / snap anchor, as left
 
   local ev = CreateFrame("Frame")

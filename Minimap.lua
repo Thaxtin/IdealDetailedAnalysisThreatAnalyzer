@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA) minimap button (hand-rolled, no libraries; IRS pattern).
--- Left-click toggles both meter windows, right-click toggles
+-- Left-click toggles all meter windows, right-click toggles
 -- the panel, drag moves it around the minimap edge. Hideable
 -- from Settings
 -- (the only hide route). Icon is a game texture, never the seal.
@@ -58,10 +58,12 @@ function D.InitMinimap()
   button:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("IDATA " .. D.VERSION)
+    local modes = {}
+    for i = 1, D.MeterWindowCount() do
+      modes[#modes + 1] = D.ModeLabel(D.MeterWindowMode(i))
+    end
     GameTooltip:AddLine("Role: " .. D.DB().roleOverride
-      .. "  Window 1: " .. D.ModeLabel(D.MeterWindowMode(1))
-      .. "  Window 2: " .. D.ModeLabel(D.MeterWindowMode(2)),
-      1, 1, 1)
+      .. "  Windows: " .. table.concat(modes, ", "), 1, 1, 1)
     GameTooltip:AddLine("Left click: toggle meter windows",
       1, 1, 1)
     GameTooltip:AddLine("Left click and hold: drag", 1, 1, 1)

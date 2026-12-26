@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Proof-of-concept build 0.3.0 (rename only; concept proven).
+-- Build 0.3.1 (duplicate windows; concept proven).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -14,8 +14,9 @@ function D.Readable(v)
   return v ~= nil and not IsSecret(v) and CanAccess(v)
 end
 
--- SavedVariables: two meter windows (mode/session/position/
--- size/shown each), shared background opacity, minimap tick
+-- SavedVariables: meter windows, one to twelve
+-- (mode/session/position/size/shown/anchor each), shared
+-- background opacity, minimap tick
 -- (+angle), role override. Nothing else (POC scope).
 local DEFAULTS = {
   meterOpacity = 0, -- transparent by default (0.1.3)
@@ -62,10 +63,9 @@ function D.DB()
   for k, v in pairs(DEFAULTS) do
     if db[k] == nil then db[k] = v end
   end
-  -- Window migration: pre-0.1.3 single-window
-  -- mode/session/meterX/meterY becomes Window 1, Window 2 fresh
-  -- Threat; 0.1.3 windows normalized in place (mode
-  -- enum-checked, size clamped, table identity preserved).
+  -- Window migration: fresh/legacy starts with one window;
+  -- existing saved windows (any count to twelve) normalized
+  -- in place (mode enum-checked, size clamped, identity kept).
   db.windows = D.MigrateWindows(db,
     Enum and Enum.DamageMeterType or nil)
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)

@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.3.0"
+D.VERSION = "0.3.1"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 
@@ -293,7 +293,7 @@ function D.ValidSession(s) return s == "current" or s == "overall" end
 -- session both live in the one Menu, checked entries, no big
 -- header button row. Session entries grey out in Threat, which
 -- ignores the session toggle. Pure list; Meter.lua renders it.
-function D.MenuModel(state, enumTable)
+function D.MenuModel(state, enumTable, windowCount)
   state = type(state) == "table" and state or {}
   local out = { { kind = "header", label = "Mode" } }
   for _, def in ipairs(D.AvailableModes(enumTable)) do
@@ -309,6 +309,10 @@ function D.MenuModel(state, enumTable)
       selected = (state.session or "current") == sess,
       enabled = not threat }
   end
+  out[#out + 1] = { kind = "header", label = "Window" }
+  out[#out + 1] = { kind = "duplicate",
+    label = "Duplicate Window", selected = false,
+    enabled = (windowCount or 1) < D.MAX_WINDOWS }
   return out
 end
 -- Which source field a mode's value column shows (0.1.5 fix:
@@ -685,8 +689,10 @@ function D.NextRoleOverride(r)
   return "auto"
 end
 
--- Two meter windows (0.1.3, Thaxtin: "need two windows and
--- transparent and resizable please"). Each window owns mode,
+-- Meter windows (0.1.3 two windows; 0.3.1 duplicate up to
+-- twelve, Thaxtin: one per mode). Fresh install starts with
+-- ONE window; Duplicate Window in the Menu adds more. Each
+-- window owns mode,
 -- session, position, size and shown/hidden; background opacity is
 -- shared. Pure state math here, frames in Meter.lua.
 -- Geometry (0.2.0, ForeverMeter compact shape, study addendum):
@@ -698,6 +704,7 @@ end
 -- 3 rows. (0.1.9 was header 52 + pitch 20 + inset 10, default
 -- 280x260 -- Thaxtin live: "still ugly... nothing like forever
 -- meter", tall empty transparent boxes.)
+D.MAX_WINDOWS = 12
 D.METER_MIN_W, D.METER_MAX_W = 200, 560
 D.METER_MIN_ROWS, D.METER_MAX_ROWS = 3, 25
 D.METER_HEADER_H, D.METER_ROW_H = 18, 16
@@ -875,6 +882,73 @@ function D.SnapSide(rect, other, threshold, align)
   return best
 end
 
+-- Nearest snap among many windows (0.3.1): others is a list
+-- of { index =, rect = }; returns index, side or nil.
+function D.BestSnap(rect, others)
+  local bestIndex, bestSide, bestScore = nil, nil, nil
+  for _, other in ipairs(others or {}) do
+    local side = D.SnapSide(rect, other.rect)
+    if side then
+      local o = other.rect
+      local crossH = math.min(math.abs(rect[1] - o[1]),
+        math.abs(rect[2] - o[2]))
+      local crossV = math.min(math.abs(rect[3] - o[3]),
+        math.abs(rect[4] - o[4]))
+      local edge = side == "BOTTOM" and math.abs(rect[3] - o[4])
+        or side == "TOP" and math.abs(rect[4] - o[3])
+        or side == "RIGHT" and math.abs(rect[1] - o[2])
+        or math.abs(rect[2] - o[1])
+      local cross = (side == "BOTTOM" or side == "TOP")
+        and crossH or crossV
+      local score = edge + cross
+      if bestScore == nil or score < bestScore then
+        bestIndex, bestSide, bestScore = other.index, side, score
+      end
+    end
+  end
+  return bestIndex, bestSide
+end
+
+-- Duplicate a window state (0.3.1): same mode/session/size,
+-- shown, offset from the original, no snap anchor. Returns
+-- the new state appended to windows, or nil at the cap.
+function D.DuplicateWindow(windows, index)
+  if type(windows) ~= "table" or #windows >= D.MAX_WINDOWS
+    or type(windows[index]) ~= "table" then
+    return nil
+  end
+  local src = windows[index]
+  local copy = {
+    mode = src.mode, session = src.session,
+    w = src.w, h = src.h, shown = true,
+    x = type(src.x) == "number" and src.x + 24 or nil,
+    y = type(src.y) == "number" and src.y - 24 or nil,
+  }
+  windows[#windows + 1] = copy
+  return copy
+end
+
+-- Remove a window state (0.3.1): never below one. Anchors
+-- pointing at the removed window detach; anchors past it
+-- shift down with their windows. Returns true if removed.
+function D.RemoveWindow(windows, index)
+  if type(windows) ~= "table" or #windows <= 1
+    or windows[index] == nil then
+    return false
+  end
+  table.remove(windows, index)
+  for _, win in ipairs(windows) do
+    if win.anchor then
+      if win.anchor.to == index then
+        win.anchor = nil
+      elseif win.anchor.to > index then
+        win.anchor.to = win.anchor.to - 1
+      end
+    end
+  end
+  return true
+end
+
 -- Anchor seat for a snapped side (FM ANCHOR_POINTS shape):
 -- follower point, parent point, offsets with the 2px gap.
 -- Flush on the cross axis: TOP/BOTTOM share the left edge,
@@ -894,7 +968,7 @@ function D.NormalizeAnchor(saved, index)
   if type(saved) ~= "table" then return nil end
   local to = saved.to
   if type(to) ~= "number" or to ~= math.floor(to)
-    or to < 1 or to > 2 or to == index
+    or to < 1 or to > D.MAX_WINDOWS or to == index
     or not D.ValidSnapSide(saved.side) then
     return nil
   end
@@ -994,11 +1068,11 @@ function D.NormalizeWindow(saved, defaults, enumTable, index)
   }
 end
 
--- Whole-DB window migration. Pre-0.1.3 single-window state
--- (db.mode/session/meterX/meterY) becomes Window 1 with its
--- mode/position; Window 2 is fresh Threat. Fresh install:
--- Window 1 Damage, Window 2 Threat, both shown, positions
--- nil = default side-by-side anchor in Meter.lua.
+-- Whole-DB window migration. Fresh install and pre-0.1.3
+-- single-window state start with ONE window (0.3.1);
+-- Duplicate Window adds up to twelve. Existing saved setups
+-- (Thaxtin's two, or any N up to the cap) carry over exactly:
+-- same count, modes, positions, sizes, shown, anchors.
 --
 -- Identity is preserved in place (0.1.4 persistence fix):
 -- Meter.lua captures db.windows[index] once at BuildWindow
@@ -1022,10 +1096,10 @@ function D.MigrateWindows(db, enumTable)
     }
   end
   local windows = saved or {}
-  local defaults = {
-    { mode = "damage", session = "current" },
-    { mode = "threat", session = "current" },
-  }
+  -- Count: saved N (1..cap) kept; fresh/legacy/empty = one.
+  local count = saved and #saved or 1
+  if count < 1 then count = 1 end
+  if count > D.MAX_WINDOWS then count = D.MAX_WINDOWS end
   -- One-time compact-layout conversion (0.2.0): saved heights
   -- from the tall 0.1.9 geometry convert by row count so placed
   -- windows shrink to the peer-compact shape; position, mode,
@@ -1033,7 +1107,7 @@ function D.MigrateWindows(db, enumTable)
   -- exactly once, never on heights saved by 0.2.0 itself.
   if db.meterLayout ~= 2 then
     if saved then
-      for index = 1, 2 do
+      for index = 1, count do
         local src = saved[index]
         if type(src) == "table" and type(src.h) == "number" then
           src.h = D.ConvertOldMeterHeight(src.h)
@@ -1042,11 +1116,13 @@ function D.MigrateWindows(db, enumTable)
     end
     db.meterLayout = 2
   end
-  for index = 1, 2 do
+  for index = 1, count do
     local source = saved and saved[index]
       or (index == 1 and legacy or nil)
+    local defaults = { mode = index == 2 and "threat"
+      or "damage", session = "current" }
     local normalized = D.NormalizeWindow(
-      source, defaults[index], enumTable, index)
+      source, defaults, enumTable, index)
     local target = type(source) == "table" and source or {}
     -- Drop stale keys, then write normalized values into the
     -- existing table so captured references stay live.
@@ -1058,23 +1134,26 @@ function D.MigrateWindows(db, enumTable)
     end
     windows[index] = target
   end
-  -- Mutual anchors (each snapped to the other) are a cycle:
-  -- one side drops to its saved absolute point.
-  for index = 1, 2 do
+  -- Cyclic anchors drop to the saved absolute point.
+  for index = 1, count do
     if windows[index].anchor
-      and not D.AnchorValid(windows, index) then
+      and (windows[index].anchor.to > count
+        or not D.AnchorValid(windows, index)) then
       windows[index].anchor = nil
     end
   end
   for key in pairs(windows) do
-    if key ~= 1 and key ~= 2 then windows[key] = nil end
+    if type(key) ~= "number" or key < 1 or key > count
+      or key ~= math.floor(key) then
+      windows[key] = nil
+    end
   end
   db.windows = windows
   return windows
 end
 
--- /idata meter + minimap toggle-both: if either window is up,
--- both go down; if both are down, both come up.
+-- /idata meter + minimap toggle-all: if any window is up,
+-- all go down; if all are down, all come up.
 function D.NextBothShown(windows)
   for _, win in ipairs(windows or {}) do
     if win.shown ~= false then return false end
