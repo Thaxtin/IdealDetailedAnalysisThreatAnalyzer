@@ -31,6 +31,11 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.19", "Meter window titles are trimmed: "
+    .. "just the window number, mode and session -- "
+    .. "\"1 \226\128\148 DPS (Current)\" -- no IDATA prefix "
+    .. "taking up heading room. Panel, minimap and "
+    .. "Titan names unchanged." },
   { "0.4.18", "The gold lock lives in the title heading "
     .. "now, just left of the Menu button -- same padlock, "
     .. "clear of your bars and numbers. Unlock and it "
