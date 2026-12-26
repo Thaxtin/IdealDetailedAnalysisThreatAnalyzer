@@ -925,6 +925,52 @@ function D.ResetMeterData()
 end
 D.RefreshMeter = function() dirty = true end
 
+-- Fail-safe factory RESET (0.4.24): session-only state
+-- dies first (Test Display sample rows, Show All
+-- override, death cache, scroll, open menu), so the
+-- wipe that follows can never be masked or undone by a
+-- stale override. Core.FactoryReset wipes the DB in
+-- place between these two calls.
+function D.PrepareMeterFactoryReset()
+  HideModeMenu()
+  testDisplay = false
+  showAllOverride = false
+  D.ClearDeathCache(deathCache)
+  for _, win in ipairs(windows) do win.scroll = 0 end
+end
+-- After the wipe: extra window frames hide and leave the
+-- roster (WoW frames cannot be destroyed; hidden and
+-- unreferenced is closed), the surviving first frame
+-- re-reads the fresh state at fresh size/position/look,
+-- meter sessions clear, live data renders. No reload.
+function D.RebuildMeterAfterFactoryReset()
+  HideModeMenu()
+  testDisplay = false
+  showAllOverride = false
+  if not windows[1] then
+    D.InitMeter()
+    D.ResetMeterData()
+    return
+  end
+  for i = #windows, 2, -1 do
+    windows[i].frame:Hide()
+    windows[i] = nil
+  end
+  local win = windows[1]
+  win.index = 1
+  win.scroll, win.totalRows = 0, 0
+  local state = RefreshState(win)
+  win.frame:SetSize(state.w, state.h)
+  Layout(win)
+  ApplyOpacity(win)
+  ApplyAppearance(win)
+  PositionWindows()
+  D.ApplyWindowVisibility()
+  D.ResetMeterData() -- sessions + death cache cleared
+  dirty = true
+  RenderAll()
+end
+
 -- Show/hide one window (Settings ticks, last window's X).
 -- Persisted, so a closed window stays closed across relog
 -- until ticked back.

@@ -22,6 +22,12 @@ local function UpdatePosition()
     math.cos(angle) * radius, math.sin(angle) * radius)
 end
 
+-- Factory RESET (0.4.24) restores the default angle;
+-- re-seat the button without a reload.
+function D.RefreshMinimapPosition()
+  UpdatePosition()
+end
+
 function D.ApplyMinimapVisibility()
   if not button then return end
   if D.DB().minimapShow == false then

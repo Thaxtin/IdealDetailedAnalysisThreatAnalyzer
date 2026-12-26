@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.23 (Show All Windows recovery hardened).
+-- Build 0.4.24 (fail-safe factory RESET in Settings).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -18,16 +18,18 @@ end
 -- (mode/session/position/size/shown/anchor each), shared
 -- background opacity, minimap tick
 -- (+angle), role override. Nothing else (POC scope).
-local DEFAULTS = {
-  meterOpacity = 0, -- transparent by default (0.1.3)
-  minimapShow = true, minimapAngle = 200,
-  roleOverride = "auto",
-  includePets = false, -- 0.4.0: pets off by default
-  locked = false,
-  autoResetInstance = true, -- 0.4.11: John Proof on
-  classIcons = true,
-  plateEmblem = true, plateHolder = true, platePct = true,
-}
+-- Single source of truth: Logic.FreshDB (0.4.24), so a
+-- fresh install and the fail-safe RESET can never drift.
+local freshDefaults = D.FreshDB()
+local DEFAULTS = {}
+for _, key in ipairs({
+  "meterOpacity", "minimapShow", "minimapAngle",
+  "roleOverride", "includePets", "locked",
+  "autoResetInstance", "classIcons", "plateEmblem",
+  "plateHolder", "platePct",
+}) do
+  DEFAULTS[key] = freshDefaults[key]
+end
 -- Migrate/normalize ONCE per load (0.1.4 persistence fix).
 -- Meter.lua captures db.windows[index] at BuildWindow and
 -- writes position/size/session into that captured table;
@@ -223,6 +225,40 @@ function D.PlayerIsTank()
   })
   cachedRole = role
   return role == "tank"
+end
+
+-- Fail-safe factory RESET (0.4.24, Thaxtin): wipe every
+-- IDATA setting back to fresh-install state, close all
+-- windows but one Damage window, clear current meter
+-- data. Distinct from the meter Reset button, which only
+-- clears sessions. No reload: the DB is wiped in place
+-- (Logic.WipeDBToFresh) and Meter rebuilds around the
+-- surviving first frame. Panel confirms before calling.
+function D.FactoryReset()
+  local db = D.DB()
+  if D.PrepareMeterFactoryReset then
+    D.PrepareMeterFactoryReset()
+  end
+  D.WipeDBToFresh(db)
+  dbInitializedFor = db
+  cachedRole = nil
+  if D.RebuildMeterAfterFactoryReset then
+    D.RebuildMeterAfterFactoryReset()
+  elseif D.ResetMeterData then
+    D.ResetMeterData()
+  end
+  if D.RefreshMinimapPosition then
+    D.RefreshMinimapPosition()
+  end
+  if D.ApplyMinimapVisibility then
+    D.ApplyMinimapVisibility()
+  end
+  if D.RefreshPlates then D.RefreshPlates() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+  D.Print("factory RESET complete: fresh-install "
+    .. "defaults, one Damage window.")
+  return true
 end
 
 -- Another tank/pet holds this mob (readable probe, secret = no).

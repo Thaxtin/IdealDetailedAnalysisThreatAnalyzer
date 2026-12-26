@@ -32,6 +32,15 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.24", "Fail-safe RESET in Settings, top "
+    .. "right: one button back to fresh-install "
+    .. "defaults when windows or settings end up in a "
+    .. "state you cannot untangle. It asks first, "
+    .. "spelling out the cost: all windows close except "
+    .. "one Damage window, every IDATA setting is lost, "
+    .. "and all current meter data clears. No reload "
+    .. "needed. This is not the meter Reset button -- "
+    .. "that one only clears the numbers." },
   { "0.4.23", "Show All Windows brings auto-hidden "
     .. "windows back every time you click it -- it is "
     .. "never a toggle-off. It survives zoning, flights "
@@ -313,6 +322,34 @@ local function HouseButton(parent, label, w, h)
   pu:SetColorTexture(0, 0, 0, 0.28)
   btn:SetPushedTexture(pu)
   return btn
+end
+
+-- Fail-safe factory RESET confirm (0.4.24): the popup
+-- spells out exactly what dies before anything wipes.
+-- Distinct from the meter Reset button (sessions only).
+local function ConfirmFactoryReset()
+  if not StaticPopupDialogs or not StaticPopup_Show then
+    return
+  end
+  StaticPopupDialogs["IDATA_FACTORY_RESET"] = {
+    text = "RESET IDATA to fresh-install defaults?\n\n"
+      .. "All meter windows will close except one "
+      .. "Damage window. Every IDATA setting will be "
+      .. "lost, and all current meter data will be "
+      .. "cleared.\n\nThis cannot be undone.",
+    button1 = "RESET",
+    button2 = "Cancel",
+    OnAccept = function()
+      appearanceScope = "all"
+      if D.FactoryReset then D.FactoryReset() end
+      D.RefreshPanel()
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+  }
+  StaticPopup_Show("IDATA_FACTORY_RESET")
 end
 
 local function ShowPage(name)
@@ -627,6 +664,22 @@ local function BuildPanel()
     D.DB().minimapShow = self:GetChecked() and true or false
     if D.ApplyMinimapVisibility then D.ApplyMinimapVisibility() end
   end)
+  -- Fail-safe RESET (0.4.24, Thaxtin): top right, clear
+  -- of every routine control, red label so it never
+  -- reads as one. Confirm popup before anything wipes.
+  local resetBtn = HouseButton(settings, "RESET", 144, 24)
+  resetBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    384, -30)
+  resetBtn.label:SetTextColor(1, 0.38, 0.32)
+  resetBtn:SetScript("OnClick", ConfirmFactoryReset)
+  local resetHelp = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormalSmall")
+  resetHelp:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    384, -58)
+  resetHelp:SetWidth(144)
+  resetHelp:SetJustifyH("CENTER")
+  resetHelp:SetTextColor(0.70, 0.64, 0.55)
+  resetHelp:SetText("Fail-safe factory reset")
 
   SectionHead(settings, "ROLE", -84)
   roleBtn = HouseButton(settings, "", 160, 24)

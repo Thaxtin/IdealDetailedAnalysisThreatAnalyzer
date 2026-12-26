@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.23"
+D.VERSION = "0.4.24"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -1412,6 +1412,63 @@ function D.MigrateWindows(db, enumTable)
   end
   db.windows = windows
   return windows
+end
+
+-- Fail-safe factory reset (0.4.24, Thaxtin: "closes all
+-- windows all current data is lost"). FreshDB is the exact
+-- state a fresh install lands on after Core.DB(): John
+-- Proof defaults, one Damage window five rows, appearance
+-- defaults, one-time flags already spent so nothing
+-- re-forces later. WipeDBToFresh rewrites the live
+-- SavedVariables table IN PLACE -- db identity, the
+-- windows array and the first window table all survive --
+-- because Meter frames captured those references at build
+-- time (0.1.4 lesson); swapping in a new table would
+-- orphan every capture and force a reload. Extra windows
+-- and every junk/legacy key are gone.
+function D.FreshDB()
+  local db = {
+    meterOpacity = 0,
+    minimapShow = true, minimapAngle = 200,
+    roleOverride = "auto",
+    includePets = false,
+    locked = false,
+    autoResetInstance = true,
+    classIcons = true,
+    plateEmblem = true, plateHolder = true,
+    platePct = true,
+    plateDefaults0410 = true,
+    autoResetDefault0411 = true,
+  }
+  D.NormalizeAppearance(db)
+  D.MigrateWindows(db, nil)
+  db.meterOpacity = D.ClampOpacity(db.meterOpacity)
+  return db
+end
+function D.WipeDBToFresh(db)
+  db = type(db) == "table" and db or {}
+  local windows = type(db.windows) == "table"
+    and db.windows or nil
+  local first = windows and type(windows[1]) == "table"
+    and windows[1] or nil
+  for key in pairs(db) do db[key] = nil end
+  local fresh = D.FreshDB()
+  for key, value in pairs(fresh) do db[key] = value end
+  if windows then
+    local freshFirst = db.windows[1]
+    for key in pairs(windows) do windows[key] = nil end
+    if first then
+      for key in pairs(first) do first[key] = nil end
+      for key, value in pairs(freshFirst) do
+        first[key] = value
+      end
+      windows[1] = first
+    else
+      windows[1] = freshFirst
+    end
+    db.windows = windows
+  end
+  return db
 end
 
 -- /idata meter + minimap toggle-all: if any window is up,
