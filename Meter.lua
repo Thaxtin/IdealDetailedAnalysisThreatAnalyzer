@@ -1510,6 +1510,7 @@ local function ToggleModeMenu(win)
       plateHolder = D.DB().plateHolder,
       platePct = D.DB().platePct,
       classIcons = D.DB().classIcons,
+      warningSounds = D.DB().warningSounds,
       roleOverride = D.DB().roleOverride })
   for i, btn in ipairs(menuBtns) do
     local entry = model[i]
@@ -1562,7 +1563,8 @@ local function ToggleModeMenu(win)
           elseif entry.kind == "plateEmblem"
             or entry.kind == "plateHolder"
             or entry.kind == "platePct"
-            or entry.kind == "classIcons" then
+            or entry.kind == "classIcons"
+            or entry.kind == "warningSounds" then
             local db = D.DB()
             db[entry.kind] = db[entry.kind] == false
             if D.RefreshPlates then D.RefreshPlates() end

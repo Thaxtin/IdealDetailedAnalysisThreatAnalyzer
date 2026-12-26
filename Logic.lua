@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "0.4.37"
+D.VERSION = "0.4.38"
 D.FULL_NAME = "Ideal Detailed Analysis & Threat Analyzer"
 D.ADDON_FOLDER = "IdealDetailedAnalysisThreatAnalyzer"
 -- Custom button art (0.4.1): one path, minimap + Titan.
@@ -46,6 +46,78 @@ function D.IconState(band, opts)
   if band == 0 then return "hidden" end
   if band == 1 then return "yellow" end
   return "red" -- 2/3: it is on you
+end
+
+-- Warning sounds (0.4.38, Thaxtin 06:08 EST): two sounds,
+-- yellow light ping / red raid warning by default, OFF by
+-- default, each customizable in Settings with preview.
+-- In-game SOUNDKIT ids only (Forever peer-proven: IRS shipped
+-- PlaySound(8959,"Master") raid warning; Forever API sheet
+-- READY_CHECK 8960, LEVEL_UP 888, checkbox 856, menu 850;
+-- alarm clock 12889 peer catalogue). Key + fallback id so a
+-- missing SOUNDKIT entry still plays the same sound.
+D.WARNING_SOUNDS = {
+  { key = "lightPing", label = "Light Ping",
+    kit = "READY_CHECK", id = 8960 },
+  { key = "softClick", label = "Soft Click",
+    kit = "IG_MAINMENU_OPTION_CHECKBOX_ON", id = 856 },
+  { key = "menuOpen", label = "Menu Open",
+    kit = "IG_MAINMENU_OPEN", id = 850 },
+  { key = "scrollTick", label = "Scroll Tick",
+    kit = "U_CHAT_SCROLL_BUTTON", id = 1115 },
+  { key = "raidWarning", label = "Raid Warning",
+    kit = "RAID_WARNING", id = 8959 },
+  { key = "alarmClock", label = "Alarm Clock",
+    kit = "ALARM_CLOCK_WARNING_3", id = 12889 },
+  { key = "levelUp", label = "Level Up",
+    kit = "LEVEL_UP", id = 888 },
+}
+function D.WarningSoundDef(key)
+  for _, e in ipairs(D.WARNING_SOUNDS) do
+    if e.key == key then return e end
+  end
+  return nil
+end
+function D.NormalizeWarningSounds(db)
+  db = type(db) == "table" and db or {}
+  if type(db.warningSounds) ~= "boolean" then
+    db.warningSounds = false
+  end
+  if not D.WarningSoundDef(db.warningSoundYellow) then
+    db.warningSoundYellow = "lightPing"
+  end
+  if not D.WarningSoundDef(db.warningSoundRed) then
+    db.warningSoundRed = "raidWarning"
+  end
+  return db
+end
+-- Aggregate readable warning level across plates:
+-- 0 none, 1 yellow, 2 red. Secret/unknown/green/blue/hidden
+-- never count -- sounds fire on readable transitions only,
+-- the secret band cannot be read to trigger honestly.
+function D.WarningLevel(state)
+  if state == "red" then return 2 end
+  if state == "yellow" then return 1 end
+  return 0
+end
+D.WARNING_SOUND_COOLDOWN = 3
+-- Pure transition decision: play "yellow"/"red"/nil.
+-- Only on a rise to that level, per-level cooldown anti-spam
+-- (a red rise plays even inside the yellow cooldown).
+-- lastPlayed: { yellow = t|nil, red = t|nil }.
+function D.WarningSoundDecision(prevLevel, level, now,
+    lastPlayed, enabled)
+  if not enabled then return nil end
+  if type(level) ~= "number" or level <= (prevLevel or 0) then
+    return nil
+  end
+  local which = level >= 2 and "red" or "yellow"
+  local last = lastPlayed and lastPlayed[which]
+  if type(last) == "number" and type(now) == "number"
+    and now - last < D.WARNING_SOUND_COOLDOWN then
+    return nil
+  end
+  return which
 end
 
 -- Plate label decision from readable state only. The % value itself
@@ -389,6 +461,9 @@ function D.MenuModel(state, enumTable, windowCount, opts)
   out[#out + 1] = { kind = "platePct",
     label = "Threat %",
     selected = opts.platePct ~= false, enabled = true }
+  out[#out + 1] = { kind = "warningSounds",
+    label = "Warning Sounds",
+    selected = opts.warningSounds == true, enabled = true }
   out[#out + 1] = { kind = "classIcons",
     label = "Class Icons",
     selected = opts.classIcons ~= false, enabled = true }
@@ -1472,10 +1547,14 @@ function D.FreshDB()
     classIcons = true,
     plateEmblem = true, plateHolder = true,
     platePct = true,
+    warningSounds = false,
+    warningSoundYellow = "lightPing",
+    warningSoundRed = "raidWarning",
     plateDefaults0410 = true,
     autoResetDefault0411 = true,
   }
   D.NormalizeAppearance(db)
+  D.NormalizeWarningSounds(db)
   D.MigrateWindows(db, nil)
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)
   return db

@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 0.4.37 (Loot Rolls thirteenth mode).
+-- Build 0.4.38 (warning sounds).
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the frame named "Test" (house Rule 18, test build).
 
@@ -26,7 +26,8 @@ for _, key in ipairs({
   "meterOpacity", "minimapShow", "minimapAngle",
   "roleOverride", "includePets", "locked",
   "autoResetInstance", "classIcons", "plateEmblem",
-  "plateHolder", "platePct",
+  "plateHolder", "platePct", "warningSounds",
+  "warningSoundYellow", "warningSoundRed",
 }) do
   DEFAULTS[key] = freshDefaults[key]
 end
@@ -95,6 +96,7 @@ function D.DB()
     Enum and Enum.DamageMeterType or nil)
   db.meterOpacity = D.ClampOpacity(db.meterOpacity)
   D.NormalizeAppearance(db)
+  D.NormalizeWarningSounds(db)
   if not D.ValidRoleOverride(db.roleOverride) then
     db.roleOverride = "auto"
   end

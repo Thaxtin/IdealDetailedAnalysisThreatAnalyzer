@@ -7,6 +7,18 @@
 
 local D = IDATA
 
+-- Warning sound playback (0.4.38): SOUNDKIT key resolved
+-- live, catalogue fallback id behind it, Master channel
+-- (IRS shipped shape), pcall so a missing sound never
+-- errors a plate refresh. Preview plays regardless of the
+-- enable tick; transitions check it in the decision.
+function D.PlayWarningSound(key)
+  local def = D.WarningSoundDef(key)
+  if not def or not PlaySound then return false end
+  local id = (SOUNDKIT and SOUNDKIT[def.kit]) or def.id
+  return pcall(PlaySound, id, "Master")
+end
+local warnPrevLevel, warnLastPlayed = 0, {}
 local kits = setmetatable({}, { __mode = "k" }) -- plate -> kit
 local plates = {} -- unit -> plate
 
@@ -208,7 +220,7 @@ local function UpdateIcon(kit, unit, db, bandReadable,
   })
   if state == "hidden" or db.plateEmblem == false then
     kit.icon:Hide()
-    return
+    return state
   end
   kit.icon.tex:Hide()
   kit.icon.unknown:Hide()
@@ -241,6 +253,7 @@ local function UpdateIcon(kit, unit, db, bandReadable,
     kit.icon.tex:Show()
   end
   kit.icon:Show()
+  return state
 end
 
 local function UpdatePlate(unit, plate)
@@ -252,7 +265,7 @@ local function UpdatePlate(unit, plate)
   if (D.Readable(canAttack) and not canAttack)
     or (D.Readable(dead) and dead) then
     HideKit(kit)
-    return
+    return 0
   end
 
   local band = UnitThreatSituation("player", unit)
@@ -271,7 +284,7 @@ local function UpdatePlate(unit, plate)
     D.LabelState(bandReadable, bandSecret, hasPct)
   if not show then
     HideKit(kit)
-    return
+    return 0
   end
 
   AnchorKit(kit, plate)
@@ -296,18 +309,40 @@ local function UpdatePlate(unit, plate)
   -- was exactly that, a throw in the holder path killing the
   -- swords below it on every plate.
   pcall(UpdateHolder, kit, unit, db, you)
-  pcall(UpdateIcon, kit, unit, db, bandReadable, bandSecret,
-    isTanking, status, hasPct)
+  local okIcon, state = pcall(UpdateIcon, kit, unit, db,
+    bandReadable, bandSecret, isTanking, status, hasPct)
+  -- Sounds only while the emblem leg is on: unticking the
+  -- swords silences their voice too.
+  if db.plateEmblem == false then return 0 end
+  return okIcon and D.WarningLevel(state) or 0
 end
 
 local dirty = true
 function D.RefreshPlates() dirty = true end
 
 local function RefreshAll()
+  local level = 0
   for unit, plate in pairs(plates) do
     -- One plate's secret surprise must not blank the rest.
-    pcall(UpdatePlate, unit, plate)
+    local ok, plateLevel = pcall(UpdatePlate, unit, plate)
+    if ok and type(plateLevel) == "number"
+      and plateLevel > level then
+      level = plateLevel
+    end
   end
+  -- Aggregate transition (0.4.38): one sound for the pull,
+  -- not one per plate. Rise-only + per-level cooldown in
+  -- Logic; readable states only (secret never counted).
+  local db = D.DB()
+  local now = GetTime and GetTime() or 0
+  local which = D.WarningSoundDecision(warnPrevLevel,
+    level, now, warnLastPlayed, db.warningSounds == true)
+  if which then
+    warnLastPlayed[which] = now
+    D.PlayWarningSound(which == "red"
+      and db.warningSoundRed or db.warningSoundYellow)
+  end
+  warnPrevLevel = level
 end
 
 function D.InitPlates()

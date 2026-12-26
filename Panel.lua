@@ -12,6 +12,7 @@ local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
   barHeightValue
 local testCheck
+local warnYellowBtn, warnRedBtn
 local function ScopeLabel()
   if appearanceScope == "all" then
     return "Apply to: All Windows"
@@ -32,6 +33,13 @@ local function ScopedLook()
 end
 
 local WHATS_NEW = {
+  { "0.4.38", "Warning sounds for the crossed swords: "
+    .. "a light ping when they go yellow, a raid warning "
+    .. "when they go red -- off by default. Tick Warning "
+    .. "Sounds in a window's Menu to enable, and pick each "
+    .. "sound in Settings under Warning Sounds, with a "
+    .. "Preview button to hear your choice. One sound per "
+    .. "rise for the whole pull, never a spam chorus." },
   { "0.4.37", "Loot Rolls joins the Menu as a "
     .. "thirteenth window mode, and Duplicate Window "
     .. "now goes to thirteen. Pick Loot Rolls and the "
@@ -659,6 +667,14 @@ function D.RefreshPanel()
       windowLabels[i]:Hide()
     end
   end
+  if warnYellowBtn then
+    warnYellowBtn:SetText("Yellow: "
+      .. D.WarningSoundDef(D.DB().warningSoundYellow).label)
+  end
+  if warnRedBtn then
+    warnRedBtn:SetText("Red: "
+      .. D.WarningSoundDef(D.DB().warningSoundRed).label)
+  end
   if testCheck then
     testCheck:SetChecked(D.TestDisplayActive
       and D.TestDisplayActive() or false)
@@ -705,7 +721,7 @@ local function BuildPanel()
   -- (Thaxtin screenshot 2026-12-26, 0.4.7).
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 664)
+  panel:SetSize(560, 794)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -1064,6 +1080,62 @@ local function BuildPanel()
     .. "Windows. Choosing All Windows and changing a "
     .. "setting applies it everywhere and clears the "
     .. "per-window choices for that setting.")
+  -- Warning Sounds (0.4.38, Thaxtin): each colour its own
+  -- dropdown of in-game sounds + Preview. Enable tick lives
+  -- in the window Menu (functional ticks there); choosing
+  -- or previewing here never enables by itself.
+  SectionHead(settings, "WARNING SOUNDS", -540)
+  local function SoundBtn(y, label, field)
+    local btn = HouseButton(settings, "", 220, 24)
+    btn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, y)
+    btn:SetScript("OnClick", function(self)
+      local menu = _G.IDATAWarningSoundMenu
+      if not menu then
+        menu = CreateFrame("Frame",
+          "IDATAWarningSoundMenu", UIParent,
+          "UIDropDownMenuTemplate")
+      end
+      UIDropDownMenu_Initialize(menu, function(_, level)
+        if level ~= 1 then return end
+        for _, def in ipairs(D.WARNING_SOUNDS) do
+          local info = UIDropDownMenu_CreateInfo()
+          info.text = def.label
+          info.checked = D.DB()[field] == def.key
+          info.isNotRadio = true
+          info.func = function()
+            D.DB()[field] = def.key
+            D.RefreshPanel()
+            if D.PlayWarningSound then
+              D.PlayWarningSound(def.key)
+            end
+          end
+          UIDropDownMenu_AddButton(info, level)
+        end
+      end, "MENU")
+      ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+    end)
+    local preview = HouseButton(settings, "Preview", 90, 24)
+    preview:SetPoint("TOPLEFT", settings, "TOPLEFT", 258, y)
+    preview:SetScript("OnClick", function()
+      if D.PlayWarningSound then
+        D.PlayWarningSound(D.DB()[field])
+      end
+    end)
+    return btn
+  end
+  warnYellowBtn = SoundBtn(-564, "Yellow",
+    "warningSoundYellow")
+  warnRedBtn = SoundBtn(-594, "Red", "warningSoundRed")
+  local warnHelp = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormalSmall")
+  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -626)
+  warnHelp:SetWidth(484)
+  warnHelp:SetJustifyH("LEFT")
+  warnHelp:SetTextColor(0.70, 0.64, 0.55)
+  warnHelp:SetText("Off by default. Tick Warning Sounds "
+    .. "in a window's Menu to enable: yellow pings as you "
+    .. "close on the tank, red sounds once a mob is on "
+    .. "you (tank: yellow losing it, red lost).")
 
   -- What's New (SOP section 11): version landmark gold, body
   -- cream, last five. Pre-publish POC: entries ride until the
