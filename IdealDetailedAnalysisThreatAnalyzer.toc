@@ -13,3 +13,7 @@ Meter.lua
 Panel.lua
 Minimap.lua
 Broker.lua
+
+## X-Curse-Project-ID: 1905871
+## X-Wago-ID: ANzZ7wN4
+## X-WoWI-ID: 27436
