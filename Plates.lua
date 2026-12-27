@@ -340,8 +340,18 @@ local function RefreshAll()
   -- suppressed, so nothing queues up to ding late.
   local db = D.DB()
   local now = GetTime and GetTime() or 0
+  local grouped = false
+  if IsInGroup then
+    local ok, v = pcall(IsInGroup)
+    grouped = ok and D.Readable(v) and v == true
+  end
+  if not grouped and IsInRaid then
+    local ok, v = pcall(IsInRaid)
+    grouped = ok and D.Readable(v) and v == true
+  end
   local which = D.WarningSoundDecision(warnPrevLevel,
-    level, now, warnLastPlayed, db.warningSounds == true,
+    level, now, warnLastPlayed,
+    D.WarningSoundsEnabled(db, grouped),
     db.warningSoundDelay, warnLastPlayedLevel)
   if which then
     warnLastPlayed = now

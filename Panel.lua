@@ -15,7 +15,8 @@ local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
   barHeightValue
 local testCheck, borderCheck
-local warnCheck, warnYellowBtn, warnRedBtn, warnDelayValue
+local warnCheck, warnGroupedCheck
+local warnYellowBtn, warnRedBtn, warnDelayValue
 local function ScopeLabel()
   if appearanceScope == "all" then
     return "Apply to: All Windows"
@@ -37,6 +38,12 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.3", "Warning Sounds gained an indented "
+    .. "Only while grouped tick, on by default, so "
+    .. "the bells stay quiet while you are solo. "
+    .. "Warning Sounds itself is still off by "
+    .. "default. Its tick also moved clear of the "
+    .. "gold section line." },
   { "1.0.2", "The minimap button now highlights "
     .. "under your cursor, like every other Ideal "
     .. "button. Meter windows no longer wear a black "
@@ -349,6 +356,10 @@ function D.RefreshPanel()
   if warnCheck then
     warnCheck:SetChecked(D.DB().warningSounds == true)
   end
+  if warnGroupedCheck then
+    warnGroupedCheck:SetChecked(
+      D.DB().warningSoundsGroupedOnly ~= false)
+  end
   if warnYellowBtn then
     warnYellowBtn:SetText("Yellow: "
       .. D.WarningSoundDef(D.DB().warningSoundYellow).label)
@@ -411,7 +422,7 @@ local function BuildPanel()
   -- (Thaxtin screenshot 2026-12-26, 0.4.7).
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 794)
+  panel:SetSize(560, 818)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -856,10 +867,13 @@ local function BuildPanel()
   -- set, out of the window Menu. Choosing or previewing
   -- never enables by itself; the tick does.
   SectionHead(settings, "WARNING SOUNDS", -540)
+  -- Master tick below the section rule (1.0.3,
+  -- Thaxtin screenshot: it sat on the gold line),
+  -- grouped-only tick indented under it.
   warnCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   warnCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    360, -534)
+    360, -552)
   local warnLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnLabel:SetPoint("LEFT", warnCheck, "RIGHT", 4, 0)
@@ -867,6 +881,20 @@ local function BuildPanel()
   warnLabel:SetTextColor(0.92, 0.90, 0.84)
   warnCheck:SetScript("OnClick", function(self)
     D.DB().warningSounds =
+      self:GetChecked() and true or false
+  end)
+  warnGroupedCheck = CreateFrame("CheckButton", nil,
+    settings, "UICheckButtonTemplate")
+  warnGroupedCheck:SetPoint("TOPLEFT", settings,
+    "TOPLEFT", 384, -576)
+  local warnGroupedLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  warnGroupedLabel:SetPoint("LEFT", warnGroupedCheck,
+    "RIGHT", 4, 0)
+  warnGroupedLabel:SetText("Only while grouped")
+  warnGroupedLabel:SetTextColor(0.92, 0.90, 0.84)
+  warnGroupedCheck:SetScript("OnClick", function(self)
+    D.DB().warningSoundsGroupedOnly =
       self:GetChecked() and true or false
   end)
   local function SoundBtn(y, label, field)
@@ -907,9 +935,9 @@ local function BuildPanel()
     end)
     return btn
   end
-  warnYellowBtn = SoundBtn(-564, "Yellow",
+  warnYellowBtn = SoundBtn(-600, "Yellow",
     "warningSoundYellow")
-  warnRedBtn = SoundBtn(-594, "Red", "warningSoundRed")
+  warnRedBtn = SoundBtn(-630, "Red", "warningSoundRed")
   -- Sound delay stepper (0.4.54, Thaxtin 07:13 EST):
   -- shared quiet period in seconds, default 5, 0-15,
   -- in the clear space right of the Preview buttons so
@@ -917,12 +945,12 @@ local function BuildPanel()
   local warnDelayLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -564)
+    366, -600)
   warnDelayLabel:SetText("Sound delay")
   warnDelayLabel:SetTextColor(0.92, 0.90, 0.84)
   local warnDelayMinus = HouseButton(settings, "-", 28, 24)
   warnDelayMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -588)
+    366, -624)
   warnDelayValue = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayValue:SetPoint("LEFT", warnDelayMinus, "RIGHT",
@@ -944,14 +972,16 @@ local function BuildPanel()
     function() StepWarningSoundDelay(1) end)
   local warnHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -626)
+  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -662)
   warnHelp:SetWidth(484)
   warnHelp:SetJustifyH("LEFT")
   warnHelp:SetTextColor(0.70, 0.64, 0.55)
   warnHelp:SetText("Off by default. Tick Warning Sounds "
     .. "above: yellow as you close on the tank, red "
     .. "once a mob is on you (tank: yellow losing it, "
-    .. "red lost). Sound delay quiets both bells.")
+    .. "red lost). Only while grouped is on by "
+    .. "default, so solo stays quiet. Sound delay "
+    .. "quiets both bells.")
 
   -- What's New (SOP section 11): version landmark gold, body
   -- cream, last five.
