@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.1"
+D.VERSION = "1.0.2"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -1196,10 +1196,10 @@ end
 
 -- Window chrome (0.1.9, ForeverMeter SkinFrame shape, study
 -- addendum 2026-12-25): the opacity setting governs the body
--- fill ONLY. Border alpha is always 1 and the title strip
--- always 0.9, so at 0 opacity the window is still visible and
--- grabbable (Thaxtin live: "they made the windows completely
--- invisible" -- border alpha followed opacity in 0.1.8).
+-- fill ONLY. Border alpha is 1 when the Appearance Border
+-- tick is on (off by default, Thaxtin 2026-12-27) and the
+-- title strip always 0.9, so at 0 opacity the window is
+-- still titled and grabbable.
 function D.ChromeAlphas(opacity)
   return D.ClampOpacity(opacity), 1, 0.9
 end
@@ -2185,11 +2185,11 @@ D.PET_COLOUR = { 0.62, 0.62, 0.62 }
 -- setting All writes the global AND clears per-window
 -- overrides for that property, so All truly means all.
 D.APPEARANCE_KEYS = { "font", "fontSize", "background",
-  "barTexture", "barHeight" }
+  "barTexture", "barHeight", "border" }
 function D.AppearanceDefaults()
   return { font = "default", fontSize = 10,
     background = "transparent", barTexture = "smooth",
-    barHeight = D.METER_ROW_H }
+    barHeight = D.METER_ROW_H, border = false }
 end
 function D.NormalizeAppearance(db)
   db = type(db) == "table" and db or {}
@@ -2210,6 +2210,7 @@ function D.NormalizeAppearance(db)
   app.all.background = D.BackgroundDef(app.all.background).key
   app.all.barTexture = D.BarTextureDef(app.all.barTexture).key
   app.all.barHeight = D.ClampBarHeight(app.all.barHeight)
+  app.all.border = app.all.border == true
   for i, w in pairs(app.windows) do
     if type(w) ~= "table" then
       app.windows[i] = nil
@@ -2227,6 +2228,9 @@ function D.NormalizeAppearance(db)
       if w.barHeight ~= nil then
         w.barHeight = D.ClampBarHeight(w.barHeight)
       end
+      if w.border ~= nil then
+        w.border = w.border == true
+      end
     end
   end
   db.appearance = app
@@ -2237,7 +2241,10 @@ function D.AppearanceFor(db, index)
   local out = {}
   local over = app.windows[index] or {}
   for _, k in ipairs(D.APPEARANCE_KEYS) do
-    out[k] = over[k] ~= nil and over[k] or app.all[k]
+    -- Explicit branch: a per-window false (Border off)
+    -- must win over an All true; and/or would fall through.
+    if over[k] ~= nil then out[k] = over[k]
+    else out[k] = app.all[k] end
   end
   return out
 end

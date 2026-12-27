@@ -14,7 +14,7 @@ local opacitySlider, opacityValue = nil, nil
 local appearanceScope = "all" -- "all" or window index
 local scopeBtn, fontBtn, bgBtn, barBtn, sizeValue,
   barHeightValue
-local testCheck
+local testCheck, borderCheck
 local warnCheck, warnYellowBtn, warnRedBtn, warnDelayValue
 local function ScopeLabel()
   if appearanceScope == "all" then
@@ -37,6 +37,13 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.2", "The minimap button now highlights "
+    .. "under your cursor, like every other Ideal "
+    .. "button. Meter windows no longer wear a black "
+    .. "border by default; tick Border in Appearance "
+    .. "to bring it back. The About page now carries "
+    .. "this addon's own CurseForge address in a gold "
+    .. "box beside the author address." },
   { "1.0.1", "Removed the chat line printed on "
     .. "login. About page addresses now sit in "
     .. "gold boxes: click to select, Ctrl+C to copy." },
@@ -378,6 +385,9 @@ function D.RefreshPanel()
   if barHeightValue then
     barHeightValue:SetText(
       tostring(ScopedLook().barHeight))
+  end
+  if borderCheck then
+    borderCheck:SetChecked(ScopedLook().border == true)
   end
   if opacitySlider then
     local pct = math.floor(D.ClampOpacity(D.DB().meterOpacity)
@@ -812,6 +822,24 @@ local function BuildPanel()
     function() StepBarHeight(-1) end)
   barPlus:SetScript("OnClick",
     function() StepBarHeight(1) end)
+  -- Border tick (1.0.2, Thaxtin 2026-12-27): black
+  -- meter border off by default; tick restores it.
+  -- Same Apply-to scope as every Appearance setting.
+  borderCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  borderCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    400, -460)
+  local borderLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  borderLabel:SetPoint("LEFT", borderCheck, "RIGHT", 4, 0)
+  borderLabel:SetText("Border")
+  borderLabel:SetTextColor(0.92, 0.90, 0.84)
+  borderCheck:SetScript("OnClick", function(self)
+    D.SetAppearance(D.DB(), appearanceScope, "border",
+      self:GetChecked() and true or false)
+    if D.ApplyAppearance then D.ApplyAppearance() end
+    D.RefreshPanel()
+  end)
   local appHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
   appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -496)
@@ -953,12 +981,11 @@ local function BuildPanel()
     wn.child:SetSize(484, h)
   end
 
-  -- About (SOP section 9 shape, unpublished form): heading,
+  -- About (SOP section 9 published shape): heading,
   -- settled one-liner directly under the title, author, open
-  -- line, licence, family list (published only, canonical
-  -- lines from the SOP), What's New pointer. No own
-  -- CurseForge pointer (joins at publish; CopyBlock
-  -- gold-box shape applies to it when it lands).
+  -- line, own CurseForge pointer + gold-box address,
+  -- licence, family list (published only, canonical
+  -- lines from the SOP), What's New pointer.
   local about = TextPage(panel)
   pages.about = about
   do
@@ -998,6 +1025,13 @@ local function BuildPanel()
       eb:SetScript("OnEditFocusGained", function(self)
         self:HighlightText()
       end)
+      -- Mouse-up re-highlight (SOP section 9, live-proven
+      -- IGOLD 1.1.2-T): focus alone can be undone by
+      -- mouse-up cursor placement collapsing selection
+      -- before Ctrl+C.
+      eb:SetScript("OnMouseUp", function(self)
+        self:HighlightText()
+      end)
       eb:SetScript("OnTextChanged", function(self)
         if self:GetText() ~= address then
           self:SetText(address)
@@ -1006,6 +1040,7 @@ local function BuildPanel()
       end)
       eb:SetScript("OnEditFocusLost", function(self)
         self:SetText(address)
+        self:HighlightText(0, 0)
       end)
       eb:SetScript("OnEscapePressed", function(self)
         self:ClearFocus()
@@ -1022,6 +1057,11 @@ local function BuildPanel()
     Block("Thaxtin, author of the Ideal addons")
     Block("Open with /idata, the minimap swords button, "
       .. "or the Titan Panel readout.")
+    Block("For full instructions, questions, or to "
+      .. "report a problem, see this addon's page on "
+      .. "CurseForge:")
+    CopyBlock("https://www.curseforge.com/wow/addons/"
+      .. "ideal-detailed-analysis-threat-analyzer-idata")
     Block("MIT License — Copyright (c) 2026 Thaxtin")
     Block("|cffffd200Other Ideal addons:|r")
     CopyBlock("https://www.curseforge.com/members/IdealThaxtin")
@@ -1052,6 +1092,11 @@ local function BuildPanel()
       .. "bags are worth more disenchanted or sold — labelled "
       .. "prices on every bag tooltip, and one click to process "
       .. "them.")
+    Block("|cffffd200Ideal Echoed Chat History, On Return "
+      .. "(IECHO)|r — Restores your chat history in the "
+      .. "chat window after a reload or relog — in colour, "
+      .. "with a gold divider marking where restored lines "
+      .. "end and live chat begins.")
     Block("What changed in each build: see the What's New tab.")
     child:SetSize(484, y + 6)
   end
