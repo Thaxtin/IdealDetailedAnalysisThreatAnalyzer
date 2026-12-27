@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.0 (first publish).
+-- Build 1.0.1.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 -- Chat output goes to the default chat frame (publish shape).
 
@@ -85,9 +85,10 @@ function D.DB()
   return db
 end
 
--- Chat output: default chat frame, normal publish shape.
--- Only slash-command replies and the factory RESET
--- confirmation print here; nothing spams in combat.
+-- Chat output (SOP section 18): nothing automatic.
+-- No load line. Only slash-command replies and the
+-- factory RESET confirmation print, to the default
+-- chat frame.
 function D.Print(msg)
   local f = DEFAULT_CHAT_FRAME
   if f and f.AddMessage then
@@ -290,8 +291,6 @@ ev:SetScript("OnEvent", function(_, event, isInitial, isReload)
     roster, tankTokens = nil, nil
   elseif event == "PLAYER_LOGIN" then
     D.DB()
-    D.Print("v" .. D.VERSION
-      .. " proof of concept loaded. /idata for the panel.")
     if D.InitMeter then D.InitMeter() end
     if D.InitPlates then D.InitPlates() end
     if D.InitMinimap then D.InitMinimap() end
