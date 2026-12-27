@@ -1,7 +1,6 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.1.
+-- Build 1.0.2.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
--- Chat output goes to the default chat frame (publish shape).
 
 local D = IDATA
 

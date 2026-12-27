@@ -245,20 +245,23 @@ local function EnsureRows(win, count)
   end
 end
 
--- Transparent by default (0.1.3); chrome always visible
--- (0.1.9, ForeverMeter SkinFrame shape): the opacity slider
--- governs the body fill only -- border alpha stays 1 and the
--- title strip 0.9, so a 0-opacity window is still outlined,
--- titled and grabbable (Thaxtin live: "completely invisible").
+-- Transparent by default (0.1.3); chrome visible (0.1.9,
+-- ForeverMeter SkinFrame shape): the opacity slider governs
+-- the body fill only. Black border is off by default
+-- (Thaxtin 2026-12-27, empty DPS window boxed in black);
+-- Appearance Border tick restores it per Apply-to scope.
+-- Title strip stays 0.9, so a 0-opacity window is still
+-- titled and grabbable.
 local function ApplyOpacity(win)
   local body, border, title = D.ChromeAlphas(D.DB().meterOpacity)
+  local look = D.AppearanceFor(D.DB(), win.index)
   local r, g, b, a = D.BackgroundFill(
-    D.AppearanceFor(D.DB(), win.index).background,
-    D.DB().meterOpacity)
+    look.background, D.DB().meterOpacity)
   win.frame:SetBackdropColor(r, g, b, a)
-  -- Peer colours (0.2.0): black border, dark header strip; the
-  -- gold lives in the title text, not a gold frame.
-  win.frame:SetBackdropBorderColor(0, 0, 0, border)
+  -- Peer colours (0.2.0): black border when ticked, dark
+  -- header strip; gold lives in title text, not frame.
+  win.frame:SetBackdropBorderColor(0, 0, 0,
+    look.border and border or 0)
   win.headerBg:SetColorTexture(0.1, 0.1, 0.1, title)
 end
 function D.ApplyMeterOpacity()
@@ -293,7 +296,8 @@ local function ApplyAppearance(win)
   local r, g, b, a = D.BackgroundFill(look.background,
     db.meterOpacity)
   win.frame:SetBackdropColor(r, g, b, a)
-  win.frame:SetBackdropBorderColor(0, 0, 0, border)
+  win.frame:SetBackdropBorderColor(0, 0, 0,
+    look.border and border or 0)
   win.headerBg:SetColorTexture(0.1, 0.1, 0.1, title)
   local fontPath = D.FontDef(look.font).path
   local size = D.ClampFontSize(look.fontSize)
