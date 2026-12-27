@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.0"
+D.VERSION = "1.0.1"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"

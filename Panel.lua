@@ -35,9 +35,11 @@ local function ScopedLook()
   return D.AppearanceFor(D.DB(), appearanceScope)
 end
 
--- First publish (1.0.0): founding line only, publish
--- date, no version entry (SOP section 11).
+-- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.1", "Removed the chat line printed on "
+    .. "login. About page addresses now sit in "
+    .. "gold boxes: click to select, Ctrl+C to copy." },
   "Published December 26, 2026",
 }
 
@@ -931,7 +933,12 @@ local function BuildPanel()
     local parts = {}
     for i, entry in ipairs(WHATS_NEW) do
       if i > 5 then break end
-      parts[#parts + 1] = entry
+      if type(entry) == "table" then
+        parts[#parts + 1] = "|cffffd200" .. entry[1]
+          .. "|r\n" .. entry[2]
+      else
+        parts[#parts + 1] = entry
+      end
     end
     local fs = wn.child:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
@@ -950,7 +957,8 @@ local function BuildPanel()
   -- settled one-liner directly under the title, author, open
   -- line, licence, family list (published only, canonical
   -- lines from the SOP), What's New pointer. No own
-  -- CurseForge pointer (joins at publish).
+  -- CurseForge pointer (joins at publish; CopyBlock
+  -- gold-box shape applies to it when it lands).
   local about = TextPage(panel)
   pages.about = about
   do
@@ -972,17 +980,29 @@ local function BuildPanel()
       y = y + h + 14
       return fs
     end
+    -- Gold-box link field (SOP section 9): gold border,
+    -- click selects for Ctrl+C, typing locked (any edit
+    -- reverts to the address).
     local function CopyBlock(address)
-      local eb = CreateFrame("EditBox", nil, child)
+      local eb = CreateFrame("EditBox", nil, child,
+        "BackdropTemplate")
       eb:SetPoint("TOPLEFT", 0, -y)
-      eb:SetSize(484, 16)
+      eb:SetSize(484, 20)
+      HouseBackdrop(eb, 0.04, 0.04, 0.05)
       eb:SetFontObject("GameFontNormal")
       eb:SetTextColor(1, 0.87, 0.60)
+      eb:SetTextInsets(6, 6, 0, 0)
       eb:SetAutoFocus(false)
       eb:SetText(address)
       eb:SetCursorPosition(0)
       eb:SetScript("OnEditFocusGained", function(self)
         self:HighlightText()
+      end)
+      eb:SetScript("OnTextChanged", function(self)
+        if self:GetText() ~= address then
+          self:SetText(address)
+          self:HighlightText()
+        end
       end)
       eb:SetScript("OnEditFocusLost", function(self)
         self:SetText(address)
@@ -990,7 +1010,10 @@ local function BuildPanel()
       eb:SetScript("OnEscapePressed", function(self)
         self:ClearFocus()
       end)
-      y = y + 16 + 14
+      eb:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+      end)
+      y = y + 20 + 14
       return eb
     end
     Block("|cffffd200" .. D.FULL_NAME .. " v"
