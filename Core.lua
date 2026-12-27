@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.2.
+-- Build 1.0.3.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 
 local D = IDATA
@@ -26,6 +26,7 @@ for _, key in ipairs({
   "roleOverride", "includePets", "locked",
   "autoResetInstance", "classIcons", "plateEmblem",
   "plateHolder", "platePct", "warningSounds",
+  "warningSoundsGroupedOnly",
   "warningSoundYellow", "warningSoundRed",
   "warningSoundDelay",
 }) do

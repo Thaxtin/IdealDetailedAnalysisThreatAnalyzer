@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.2"
+D.VERSION = "1.0.3"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -149,6 +149,11 @@ function D.NormalizeWarningSounds(db)
   if type(db.warningSounds) ~= "boolean" then
     db.warningSounds = false
   end
+  -- 1.0.3 (Thaxtin): grouped-only guard defaults ON;
+  -- master Warning Sounds still defaults OFF above.
+  if type(db.warningSoundsGroupedOnly) ~= "boolean" then
+    db.warningSoundsGroupedOnly = true
+  end
   if not D.WarningSoundDef(db.warningSoundYellow) then
     db.warningSoundYellow = "auctionBell"
   end
@@ -158,6 +163,20 @@ function D.NormalizeWarningSounds(db)
   db.warningSoundDelay =
     D.ClampWarningSoundDelay(db.warningSoundDelay)
   return db
+end
+-- Master + grouped-only gate (1.0.3): sounds play
+-- only when master is on and, if the indented tick is
+-- on, the player is currently grouped. Preview is not
+-- gated -- it answers the player's own click.
+function D.WarningSoundsEnabled(db, grouped)
+  if type(db) ~= "table" or db.warningSounds ~= true then
+    return false
+  end
+  if db.warningSoundsGroupedOnly ~= false
+    and grouped ~= true then
+    return false
+  end
+  return true
 end
 -- Aggregate readable warning level across plates:
 -- 0 none, 1 yellow, 2 red. Secret/unknown/green/blue/hidden
@@ -1755,6 +1774,7 @@ function D.FreshDB()
     plateEmblem = true, plateHolder = true,
     platePct = true,
     warningSounds = false,
+    warningSoundsGroupedOnly = true,
     warningSoundYellow = "auctionBell",
     warningSoundRed = "alarmBell",
     warningSoundDelay = 5,
