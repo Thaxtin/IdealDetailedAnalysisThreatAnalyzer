@@ -38,6 +38,16 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.4", "The crossed swords now explain "
+    .. "themselves in Settings and the listing: tank "
+    .. "colours mean the opposite of DPS and healer "
+    .. "colours, so a solo bear holding a mob at 100% "
+    .. "correctly sees green; human and cat form "
+    .. "correctly read DPS. Warning Sound pickers "
+    .. "now offer all 24 verified Forever bells, and "
+    .. "Warning Sounds plus Only while grouped can be "
+    .. "ticked from the minimap or Titan right-click "
+    .. "menu as well as Settings." },
   { "1.0.3", "Warning Sounds gained an indented "
     .. "Only while grouped tick, on by default, so "
     .. "the bells stay quiet while you are solo. "
@@ -422,7 +432,7 @@ local function BuildPanel()
   -- (Thaxtin screenshot 2026-12-26, 0.4.7).
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 818)
+  panel:SetSize(560, 872)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -625,12 +635,15 @@ local function BuildPanel()
   roleHelp:SetWidth(484)
   roleHelp:SetJustifyH("LEFT")
   roleHelp:SetTextColor(0.92, 0.90, 0.84)
-  roleHelp:SetText("Auto detects tank, healer or damage dealer "
-    .. "from your group role, stance and form. Pick Tank, "
-    .. "Healer or DPS to force it. Healers warn like DPS: "
-    .. "aggro is bad.")
+  roleHelp:SetText("Auto checks your assigned group role "
+    .. "first. Solo, Defensive Stance, Bear and Dire Bear "
+    .. "read Tank; Cat and other forms read DPS. Tank "
+    .. "swords are opposite: green holding (solo 100% is "
+    .. "green), yellow losing, red lost, blue another "
+    .. "tank/pet. DPS/healer: no swords safe, yellow "
+    .. "closing, red mob on you.")
 
-  SectionHead(settings, "METER", -178)
+  SectionHead(settings, "METER", -232)
   -- One tick per window, up to thirteen in four columns: the
   -- John Proof way back for a hidden window. Mode named so
   -- the ticks read true; unused ticks hide (RefreshPanel).
@@ -640,7 +653,7 @@ local function BuildPanel()
     local check = CreateFrame("CheckButton", nil, settings,
       "UICheckButtonTemplate")
     check:SetPoint("TOPLEFT", settings, "TOPLEFT",
-      24 + col * 126, -196 - row * 20)
+      24 + col * 126, -250 - row * 20)
     local label = settings:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
     label:SetPoint("LEFT", check, "RIGHT", 4, 0)
@@ -660,7 +673,7 @@ local function BuildPanel()
   end
   local opacityLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
-  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -272)
+  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -326)
   opacityLabel:SetTextColor(0.92, 0.90, 0.84)
   opacityLabel:SetText("Meter background opacity")
   opacityValue = settings:CreateFontString(nil, "OVERLAY",
@@ -671,7 +684,7 @@ local function BuildPanel()
     "BackdropTemplate")
   opacitySlider:SetOrientation("HORIZONTAL")
   opacitySlider:SetSize(220, 16)
-  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -292)
+  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -346)
   HouseBackdrop(opacitySlider, 0.10, 0.08, 0.06)
   opacitySlider:SetMinMaxValues(0, 100)
   opacitySlider:SetValueStep(5)
@@ -687,7 +700,7 @@ local function BuildPanel()
   local showAllBtn = HouseButton(settings,
     "Show All Windows", 144, 24)
   showAllBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -284)
+    384, -338)
   showAllBtn:SetScript("OnClick", function()
     if D.ShowAllWindows then D.ShowAllWindows() end
   end)
@@ -696,7 +709,7 @@ local function BuildPanel()
   local defaultSizeBtn = HouseButton(settings,
     "Default Window Size", 144, 24)
   defaultSizeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -312)
+    384, -366)
   defaultSizeBtn:SetScript("OnClick", function()
     if D.DefaultAllMeterWindowSizes then
       D.DefaultAllMeterWindowSizes()
@@ -712,15 +725,15 @@ local function BuildPanel()
   end)
   local opacityHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
-  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -312)
+  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -366)
   opacityHelp:SetWidth(340)
   opacityHelp:SetJustifyH("LEFT")
   opacityHelp:SetTextColor(0.70, 0.64, 0.55)
   opacityHelp:SetText("0% is fully transparent. Functional "
     .. "ticks live in each window's Menu; appearance below.")
-  SectionHead(settings, "APPEARANCE", -340)
+  SectionHead(settings, "APPEARANCE", -394)
   scopeBtn = HouseButton(settings, "", 280, 24)
-  scopeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -364)
+  scopeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -418)
   scopeBtn:SetScript("OnClick", function(self)
     -- Dropdown: All Windows, then each window by mode.
     local menu = _G.IDATAAppearanceScopeMenu
@@ -769,7 +782,7 @@ local function BuildPanel()
   testCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   testCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    336, -360)
+    336, -414)
   local testLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   testLabel:SetPoint("LEFT", testCheck, "RIGHT", 4, 0)
@@ -780,17 +793,17 @@ local function BuildPanel()
       D.SetTestDisplay(self:GetChecked() and true or false)
     end
   end)
-  fontBtn = CycleBtn(-396, nil, D.FONTS, "font")
-  bgBtn = CycleBtn(-426, nil, D.BACKGROUNDS, "background")
-  barBtn = CycleBtn(-456, nil, D.BAR_TEXTURES, "barTexture")
+  fontBtn = CycleBtn(-450, nil, D.FONTS, "font")
+  bgBtn = CycleBtn(-480, nil, D.BACKGROUNDS, "background")
+  barBtn = CycleBtn(-510, nil, D.BAR_TEXTURES, "barTexture")
   local sizeLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   sizeLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -396)
+    268, -450)
   sizeLabel:SetText("Font size")
   sizeLabel:SetTextColor(0.92, 0.90, 0.84)
   local minus = HouseButton(settings, "-", 28, 24)
-  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -416)
+  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -470)
   sizeValue = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   sizeValue:SetPoint("LEFT", minus, "RIGHT", 10, 0)
@@ -811,12 +824,12 @@ local function BuildPanel()
   local barHeightLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   barHeightLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -444)
+    268, -498)
   barHeightLabel:SetText("Bar height")
   barHeightLabel:SetTextColor(0.92, 0.90, 0.84)
   local barMinus = HouseButton(settings, "-", 28, 24)
   barMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -464)
+    268, -518)
   barHeightValue = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   barHeightValue:SetPoint("LEFT", barMinus, "RIGHT", 10, 0)
@@ -839,7 +852,7 @@ local function BuildPanel()
   borderCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   borderCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    400, -460)
+    400, -514)
   local borderLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   borderLabel:SetPoint("LEFT", borderCheck, "RIGHT", 4, 0)
@@ -853,7 +866,7 @@ local function BuildPanel()
   end)
   local appHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -496)
+  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -550)
   appHelp:SetWidth(484)
   appHelp:SetJustifyH("LEFT")
   appHelp:SetTextColor(0.70, 0.64, 0.55)
@@ -861,32 +874,32 @@ local function BuildPanel()
     .. "Windows. Choosing All Windows and changing a "
     .. "setting applies it everywhere and clears the "
     .. "per-window choices for that setting.")
-  -- Warning Sounds (0.4.38; Settings only 0.4.50,
-  -- Thaxtin 06:34 EST): enable tick and each colour's
-  -- dropdown + Preview together here -- a one-and-done
-  -- set, out of the window Menu. Choosing or previewing
-  -- never enables by itself; the tick does.
-  SectionHead(settings, "WARNING SOUNDS", -540)
+  -- Warning Sounds (0.4.38; pickers Settings-only
+  -- 0.4.50): enable ticks here mirror the minimap/Titan
+  -- right-click menu (1.0.4, Thaxtin); each colour's
+  -- dropdown + Preview stays here, out of the window
+  -- Menu. Choosing or previewing never enables by
+  -- itself; the tick does.
+  SectionHead(settings, "WARNING SOUNDS", -594)
   -- Master tick below the section rule (1.0.3,
   -- Thaxtin screenshot: it sat on the gold line),
   -- grouped-only tick indented under it.
   warnCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   warnCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    360, -552)
+    360, -606)
   local warnLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnLabel:SetPoint("LEFT", warnCheck, "RIGHT", 4, 0)
   warnLabel:SetText("Warning Sounds")
   warnLabel:SetTextColor(0.92, 0.90, 0.84)
   warnCheck:SetScript("OnClick", function(self)
-    D.DB().warningSounds =
-      self:GetChecked() and true or false
+    D.SetWarningSounds(self:GetChecked())
   end)
   warnGroupedCheck = CreateFrame("CheckButton", nil,
     settings, "UICheckButtonTemplate")
   warnGroupedCheck:SetPoint("TOPLEFT", settings,
-    "TOPLEFT", 384, -576)
+    "TOPLEFT", 384, -630)
   local warnGroupedLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnGroupedLabel:SetPoint("LEFT", warnGroupedCheck,
@@ -894,8 +907,7 @@ local function BuildPanel()
   warnGroupedLabel:SetText("Only while grouped")
   warnGroupedLabel:SetTextColor(0.92, 0.90, 0.84)
   warnGroupedCheck:SetScript("OnClick", function(self)
-    D.DB().warningSoundsGroupedOnly =
-      self:GetChecked() and true or false
+    D.SetWarningSoundsGroupedOnly(self:GetChecked())
   end)
   local function SoundBtn(y, label, field)
     local btn = HouseButton(settings, "", 220, 24)
@@ -935,9 +947,9 @@ local function BuildPanel()
     end)
     return btn
   end
-  warnYellowBtn = SoundBtn(-600, "Yellow",
+  warnYellowBtn = SoundBtn(-654, "Yellow",
     "warningSoundYellow")
-  warnRedBtn = SoundBtn(-630, "Red", "warningSoundRed")
+  warnRedBtn = SoundBtn(-684, "Red", "warningSoundRed")
   -- Sound delay stepper (0.4.54, Thaxtin 07:13 EST):
   -- shared quiet period in seconds, default 5, 0-15,
   -- in the clear space right of the Preview buttons so
@@ -945,12 +957,12 @@ local function BuildPanel()
   local warnDelayLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -600)
+    366, -654)
   warnDelayLabel:SetText("Sound delay")
   warnDelayLabel:SetTextColor(0.92, 0.90, 0.84)
   local warnDelayMinus = HouseButton(settings, "-", 28, 24)
   warnDelayMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -624)
+    366, -678)
   warnDelayValue = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayValue:SetPoint("LEFT", warnDelayMinus, "RIGHT",
@@ -972,7 +984,7 @@ local function BuildPanel()
     function() StepWarningSoundDelay(1) end)
   local warnHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -662)
+  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -716)
   warnHelp:SetWidth(484)
   warnHelp:SetJustifyH("LEFT")
   warnHelp:SetTextColor(0.70, 0.64, 0.55)

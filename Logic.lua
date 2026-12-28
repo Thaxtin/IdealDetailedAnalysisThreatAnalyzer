@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.3"
+D.VERSION = "1.0.4"
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -114,21 +114,33 @@ function D.ClampWarningSoundDelay(v)
   end
   return v
 end
+-- Complete 24 live-verified bells (SOP section 26),
+-- defaults first; claimed IDATA defaults unchanged.
 D.WARNING_SOUNDS = {
-  { key = "auctionBell", label = "Auction Bell",
-    kit = "AUCTION_WINDOW_OPEN", id = 5274 },
-  { key = "alarmBell", label = "Alarm Bell",
-    kit = "ALARM_CLOCK_WARNING_2", id = 12867 },
-  { key = "lightPing", label = "Light Ping",
-    kit = "READY_CHECK", id = 8960 },
-  { key = "queueHorn", label = "Queue Horn",
-    kit = "PVP_THROUGH_QUEUE", id = 8459 },
-  { key = "raidWarning", label = "Raid Warning",
-    kit = "RAID_WARNING", id = 8959 },
-  { key = "alarmClock", label = "Alarm Clock",
-    kit = "ALARM_CLOCK_WARNING_3", id = 12889 },
-  { key = "levelUp", label = "Level Up",
-    kit = "LEVEL_UP", id = 888 },
+  { key = "auctionBell", label = "Auction Bell", id = 5274 },
+  { key = "alarmBell", label = "Alarm Bell", id = 12867 },
+  { key = "shaysBell", label = "Shay's Bell", id = 6555 },
+  { key = "bellTollHorde", label = "Bell Toll Horde", id = 6595 },
+  { key = "bellTollNightElf", label = "Bell Toll Night Elf", id = 6674 },
+  { key = "bellTollTribal", label = "Bell Toll Tribal", id = 6675 },
+  { key = "bellTollAlliance", label = "Bell Toll Alliance", id = 7256 },
+  { key = "lordaeronBell", label = "Lordaeron Bell", id = 4225 },
+  { key = "nightmareBellOpen", label = "Nightmare Bell Open", id = 8156 },
+  { key = "alarmClock", label = "Alarm Clock 3", id = 12889 },
+  { key = "alarmClock1", label = "Alarm Clock 1", id = 18871 },
+  { key = "readyCheck", label = "Ready Check", id = 8960 },
+  { key = "darkIronBellDestroy", label = "Dark Iron Bell Destroy", id = 18279 },
+  { key = "divineBellDestroyed", label = "Divine Bell Destroyed", id = 34386 },
+  { key = "boralusChurchBell", label = "Boralus Church Bell", id = 172713 },
+  { key = "bastionCorruptedBell", label = "Bastion Corrupted Bell", id = 172754 },
+  { key = "bellChimesLoop", label = "Bell Chimes Loop", id = 232003 },
+  { key = "buoyBell", label = "Buoy Bell", id = 294437 },
+  { key = "alertBellRing", label = "Alert Bell Ring", id = 316493 },
+  { key = "alertBellTrill", label = "Alert Bell Trill", id = 316712 },
+  { key = "alertSlotBell", label = "Alert Slot Bell", id = 316717 },
+  { key = "alertWar3Bell", label = "Alert War3 Bell", id = 316773 },
+  { key = "alertWar3ShimmerBell", label = "Alert War3 Shimmer Bell", id = 316779 },
+  { key = "alarmBellTriangle", label = "Alarm Bell Triangle", id = 321009 },
 }
 function D.WarningSoundDef(key)
   for _, e in ipairs(D.WARNING_SOUNDS) do
@@ -146,6 +158,8 @@ function D.NormalizeWarningSounds(db)
   if db.warningSoundRed == "bossWarning" then
     db.warningSoundRed = "alarmBell"
   end
+  -- 1.0.4 SOP26 bells only: saved non-bell picks fall
+  -- through WarningSoundDef below to colour defaults.
   if type(db.warningSounds) ~= "boolean" then
     db.warningSounds = false
   end
@@ -276,6 +290,12 @@ function D.ResolveRole(signals)
   if signals.override == "tank" then return "tank", "override" end
   if signals.override == "healer" then return "healer", "override" end
   if signals.override == "dps" then return "dps", "override" end
+  -- Druid form is definitive (Threat Plates class fallback,
+  -- Nameplate.lua PLAYER_IS_TANK_BY_CLASS): readable non-bear
+  -- form beats assigned/aura/cache tank signals. John feral
+  -- solo non-bear green swords 2026-12-28.
+  if signals.druidFormTank == true then return "tank", "form" end
+  if signals.druidFormTank == false then return "dps", "form" end
   if signals.assigned == "TANK" or signals.maintank then
     return "tank", "assigned"
   end
@@ -622,9 +642,10 @@ function D.MenuModel(state, enumTable, windowCount, opts)
     add({ kind = "platePct",
       label = "Threat %",
       selected = opts.platePct ~= false, enabled = true })
-    -- Warning Sounds live in Settings only (0.4.50,
-    -- Thaxtin 06:34 EST): enable tick and Yellow/Red
-    -- pickers are a one-and-done set, not Menu entries.
+    -- Warning Sound pickers stay in Settings (0.4.50);
+    -- the two enable ticks also live in the shared
+    -- minimap/Titan right-click menu (1.0.4, Thaxtin),
+    -- never in this window Menu.
   end
   if section("window") then
     add({ kind = "duplicate",
@@ -2295,7 +2316,10 @@ end
 -- Windows (0.4.14 auto-hide recovery), then frequent
 -- ticks, same order both surfaces.
 -- windows: saved states; opts: includePets, locked,
--- metersShown (any window shown), showAllOverride.
+-- warningSounds, warningSoundsGroupedOnly, metersShown
+-- (any window shown), showAllOverride. Copied: shared
+-- mirror-menu model already feeding minimap + Titan
+-- (Broker.lua MenuModel/ToggleBrokerMenu/PrepareTitanMenu).
 function D.BrokerMenuModel(windows, opts)
   opts = type(opts) == "table" and opts or {}
   local out = {}
@@ -2311,6 +2335,13 @@ function D.BrokerMenuModel(windows, opts)
     selected = opts.includePets == true, enabled = true }
   out[#out + 1] = { kind = "lock", label = "Lock Windows",
     selected = opts.locked == true, enabled = true }
+  out[#out + 1] = { kind = "warningSounds",
+    label = "Warning Sounds",
+    selected = opts.warningSounds == true, enabled = true }
+  out[#out + 1] = { kind = "warningSoundsGroupedOnly",
+    label = "    Only while grouped",
+    selected = opts.warningSoundsGroupedOnly ~= false,
+    enabled = true }
   out[#out + 1] = { kind = "defaultSize",
     label = "Default Window Size",
     selected = false, enabled = true }

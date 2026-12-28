@@ -2,7 +2,7 @@
 ## Title: Ideal Detailed Analysis & Threat Analyzer (IDATA)
 ## Notes: Details! We don't need no stinking details!
 ## Author: Thaxtin
-## Version: 1.0.3
+## Version: 1.0.4
 ## X-Curse-Project-ID: 1905871
 ## X-Wago-ID: ANzZ7wN4
 ## X-WoWI-ID: 27436
