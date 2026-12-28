@@ -72,6 +72,7 @@ function D.InitMinimap()
   border:SetSize(54, 54)
   border:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
   -- SOP section 22: highlight on every minimap button
   -- (peer shape IDLE/IMOB).
   button:SetHighlightTexture(

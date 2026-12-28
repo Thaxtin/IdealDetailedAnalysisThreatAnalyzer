@@ -5,8 +5,9 @@
 -- one shared tooltip composer and one shared right-click
 -- menu model for minimap + Titan. Left click toggles the
 -- panel on both (family SOP); right click opens the mirror
--- menu (Show Meters, Show All Windows, frequent ticks;
--- no open-panel entry). Minimap hide tick lives in
+-- menu (Show Meters, Show All Windows, frequent ticks
+-- incl. Warning Sounds + Only while grouped; no
+-- open-panel entry). Minimap hide tick lives in
 -- Settings only, never in either menu.
 
 local D = IDATA
@@ -60,6 +61,11 @@ local function MenuAction(entry)
     D.SetIncludePets(not D.DB().includePets)
   elseif entry.kind == "lock" then
     D.SetLocked(not D.DB().locked)
+  elseif entry.kind == "warningSounds" then
+    D.SetWarningSounds(not D.DB().warningSounds)
+  elseif entry.kind == "warningSoundsGroupedOnly" then
+    D.SetWarningSoundsGroupedOnly(
+      D.DB().warningSoundsGroupedOnly == false)
   elseif entry.kind == "defaultSize" then
     if D.DefaultAllMeterWindowSizes then
       D.DefaultAllMeterWindowSizes()
@@ -78,7 +84,11 @@ local function MenuModel()
   end
   return D.BrokerMenuModel(D.DB().windows,
     { includePets = D.DB().includePets,
-      locked = D.DB().locked, metersShown = anyShown,
+      locked = D.DB().locked,
+      warningSounds = D.DB().warningSounds,
+      warningSoundsGroupedOnly =
+        D.DB().warningSoundsGroupedOnly,
+      metersShown = anyShown,
       showAllOverride = D.ShowAllOverrideActive
         and D.ShowAllOverrideActive() or false })
 end

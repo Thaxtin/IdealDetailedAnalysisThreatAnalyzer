@@ -7,15 +7,15 @@
 
 local D = IDATA
 
--- Warning sound playback (0.4.38): SOUNDKIT key resolved
--- live, catalogue fallback id behind it, Master channel
--- (IRS shipped shape), pcall so a missing sound never
+-- Warning sound playback (0.4.38): verified bell kit id,
+-- Master channel (SOP26 canonical shape), pcall so a
+-- missing sound never
 -- errors a plate refresh. Preview plays regardless of the
 -- enable tick; transitions check it in the decision.
 function D.PlayWarningSound(key)
   local def = D.WarningSoundDef(key)
   if not def or not PlaySound then return false end
-  local id = (SOUNDKIT and SOUNDKIT[def.kit]) or def.id
+  local id = def.id
   return pcall(PlaySound, id, "Master")
 end
 local warnPrevLevel, warnLastPlayed = 0, nil

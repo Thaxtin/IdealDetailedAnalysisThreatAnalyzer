@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.3.
+-- Build 1.0.4.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 
 local D = IDATA
@@ -86,9 +86,8 @@ function D.DB()
 end
 
 -- Chat output (SOP section 18): nothing automatic.
--- No load line. Only slash-command replies and the
--- factory RESET confirmation print, to the default
--- chat frame.
+-- Slash replies and factory RESET confirmation print
+-- to the default chat frame.
 function D.Print(msg)
   local f = DEFAULT_CHAT_FRAME
   if f and f.AddMessage then
@@ -171,6 +170,19 @@ function D.SetAutoResetInstance(on)
   D.DB().autoResetInstance = on and true or false
   if D.RefreshPanel then D.RefreshPanel() end
 end
+-- Copied: shared-setter shape from D.SetIncludePets /
+-- D.SetLocked above (Core.lua:171/177), so Settings,
+-- minimap and Titan warning ticks mirror one write path.
+function D.SetWarningSounds(on)
+  D.DB().warningSounds = on and true or false
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+function D.SetWarningSoundsGroupedOnly(on)
+  D.DB().warningSoundsGroupedOnly = on and true or false
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
 function D.TankTokens()
   if not tankTokens then BuildRoster() end
   return tankTokens
@@ -179,29 +191,80 @@ end
 -- Role: Auto ladder + manual override (Logic.ResolveRole decides;
 -- here we only gather guarded signals).
 local cachedRole = nil
-function D.PlayerRole()
+-- Copied: UnitClassBase("player") druid check from
+-- Platynator PowerBar.lua:92; bear form 5/8 definitive
+-- from Threat Plates Nameplate.lua PLAYER_IS_TANK_BY_CLASS.
+-- Human/no form: GetShapeshiftFormID may return nil; nil
+-- non-secret is a readable "no form", not inconclusive --
+-- treating it as nil let aura/cache tank win (John human
+-- green 2026-12-28, second hand-delivery).
+function D.RoleSignals()
   local assigned = UnitGroupRolesAssigned
     and UnitGroupRolesAssigned("player")
+  local assignedSecret = assigned ~= nil and IsSecret(assigned)
   if not D.Readable(assigned) then assigned = nil end
   local maintank = GetPartyAssignment
     and GetPartyAssignment("MAINTANK", "player")
+  local maintankSecret = maintank ~= nil and IsSecret(maintank)
   if not D.Readable(maintank) then maintank = nil end
   local formID = GetShapeshiftFormID and GetShapeshiftFormID()
+  local formSecret = formID ~= nil and IsSecret(formID)
   local formTank = nil
-  if D.Readable(formID) then formTank = D.IsTankForm(formID) end
-  local auraTank = nil
+  if D.Readable(formID) then formTank = D.IsTankForm(formID)
+  elseif formID == nil and GetShapeshiftFormID then
+    formTank = false end
+  local classToken = UnitClassBase and UnitClassBase("player")
+  if not D.Readable(classToken) then
+    local _, token = UnitClass and UnitClass("player")
+    classToken = D.Readable(token) and token or nil
+  end
+  local druidFormTank = nil
+  if classToken == "DRUID" and formTank ~= nil then
+    druidFormTank = formTank
+  end
+  local auraTank, auraSecret = nil, false
   if UnitHasEffectivelyTankAura then
     local ok, v = pcall(UnitHasEffectivelyTankAura, "player")
-    if ok and D.Readable(v) then auraTank = v and true or false end
+    if ok then
+      auraSecret = v ~= nil and IsSecret(v)
+      if D.Readable(v) then auraTank = v and true or false end
+    end
   end
-  local role = D.ResolveRole({
+  return {
     override = D.DB().roleOverride,
-    assigned = assigned, maintank = maintank,
-    formTank = formTank, auraTank = auraTank,
+    assigned = assigned, assignedSecret = assignedSecret,
+    maintank = maintank, maintankSecret = maintankSecret,
+    formID = D.Readable(formID) and formID or nil,
+    formSecret = formSecret, formTank = formTank,
+    classToken = classToken, druidFormTank = druidFormTank,
+    auraTank = auraTank, auraSecret = auraSecret,
     cached = cachedRole,
-  })
+  }
+end
+function D.PlayerRole()
+  local role = D.ResolveRole(D.RoleSignals())
   cachedRole = role
   return role
+end
+local function Dbg(v, secret)
+  if secret then return "secret" end
+  if v == nil then return "nil" end
+  return tostring(v)
+end
+function D.RoleDebugLine()
+  local s = D.RoleSignals()
+  local role, source = D.ResolveRole(s)
+  return "roledebug v" .. D.VERSION
+    .. " role=" .. role .. "/" .. source
+    .. " override=" .. Dbg(s.override)
+    .. " assigned=" .. Dbg(s.assigned, s.assignedSecret)
+    .. " maintank=" .. Dbg(s.maintank, s.maintankSecret)
+    .. " class=" .. Dbg(s.classToken)
+    .. " formID=" .. Dbg(s.formID, s.formSecret)
+    .. " formTank=" .. Dbg(s.formTank)
+    .. " druidFormTank=" .. Dbg(s.druidFormTank)
+    .. " auraTank=" .. Dbg(s.auraTank, s.auraSecret)
+    .. " cached=" .. Dbg(s.cached)
 end
 function D.PlayerIsTank()
   return D.PlayerRole() == "tank"
@@ -310,6 +373,8 @@ SlashCmdList.IDATA = function(msg)
     if D.RefreshPlates then D.RefreshPlates() end
     if D.RefreshPanel then D.RefreshPanel() end
     if D.RefreshBroker then D.RefreshBroker() end
+  elseif msg == "roledebug" then
+    D.Print(D.RoleDebugLine())
   elseif msg == "pets" then
     D.SetIncludePets(not D.DB().includePets)
     D.Print("include pets: "
