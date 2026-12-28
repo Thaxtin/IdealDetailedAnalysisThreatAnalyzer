@@ -1,3 +1,6 @@
+# Ideal Detailed Analysis & Threat Analyzer (IDATA)
+
+
 
 **Details! We don't need no stinking details!**
 
@@ -14,8 +17,15 @@ IDATA answers the two questions that matter in a pull: how are we doing, and is 
 - **Thirteen window modes** — Damage, DPS, Threat, Healing, HPS, Absorbs, Interrupts, Dispels, Damage Taken, Avoidable Damage Taken, Deaths, Enemy Damage Taken, and Loot Rolls. Current fight or Overall, per window.
 - **As many windows as modes** — start with one, Duplicate Window in any window's Menu for up to thirteen. Each window keeps its own mode, session, position, size and visibility. Windows snap together on any side, move as a pair, and resize together while connected.
 - **Threat on every nameplate** — your threat % beside every enemy plate, with the name of who the mob is attacking under it. 100% means aggro switches; while you tank, your own plate reads 100%.
-- **Crossed swords warning** — above the plate, clear of the debuff dots. Role Auto detects tank, healer or damage dealer from your group role, stance and form, and can be set by hand at the top of any window's Menu. Tank swords invert, so losing a mob is what warns; healer and DPS swords warn yellow when insecure — closing on the tank — and red when aggro is yours. Nothing shows while you are safe.
-- **Warning bells, if you want them** — off by default. Tick Warning Sounds in Settings and yellow rings an Auction Bell, red rings an Alarm Bell, once per rise for the whole pull — never a spam chorus. Pick your own sounds and set the quiet delay between repeats in the same place.
+- **Crossed swords warning** — above the plate, clear of the debuff dots. **Tank colours mean the opposite of DPS/healer colours**, because a tank wants the mob and everyone else does not:
+
+  | Your role | No swords | Green | Yellow | Red | Blue / ? |
+  |---|---|---|---|---|---|
+  | DPS or healer | Safe, low threat | — | Closing on the tank | The mob is on you | — |
+  | Tank | Not on its threat table | You are holding it | You are losing it | You have lost it | Blue: another tank or pet holds it. ?: the game seals the answer on this boss |
+
+  **Role: Auto** checks your assigned group role first. With no assigned role — solo, for example — Defensive Stance, Bear Form and Dire Bear Form read as Tank; Cat Form and other forms/stances read as DPS. So a solo bear at 100% threat correctly gets **green** swords: the mob is exactly where a tank wants it. A solo cat at 100% gets **red**. You can force Tank, Healer or DPS at the top of any window's Menu or in Settings.
+- **Warning bells, if you want them** — off by default. Tick Warning Sounds in Settings and yellow rings an Auction Bell, red rings an Alarm Bell, once per rise for the whole pull — never a spam chorus. Both colours can pick from the same 24 live-verified Forever bells, with preview on pick, and the quiet delay between repeats sits in the same place.
 - **Deaths counted honestly** — one row per player with their death count, in combat too, most deaths on top. A hunter's Feign Death is not counted as a death.
 - **Loot Rolls log** — this session's group loot, newest first: the item, who picked Need, Greed or Pass, what they rolled, and who won. Your rows in gold, the winner marked.
 - **Windows that behave** — drag the title strip to move, drag the corner grip to resize, roll the mouse wheel to scroll rows that overflow. Hide a window out of combat or while solo, lock them all in place, size them all alike, or put any window back to the default size from its Menu.
