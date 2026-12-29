@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.4.
+-- Build 1.0.5.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 
 local D = IDATA
@@ -180,6 +180,27 @@ function D.SetWarningSounds(on)
 end
 function D.SetWarningSoundsGroupedOnly(on)
   D.DB().warningSoundsGroupedOnly = on and true or false
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+-- Copied: shared-setter shape from D.SetIncludePets /
+-- D.SetLocked above, so the window Menu Plates ticks
+-- and the Settings plate ticks (for players using no
+-- meter windows) mirror one write path.
+function D.SetPlateOption(kind, on)
+  if kind ~= "plateEmblem" and kind ~= "plateHolder"
+    and kind ~= "platePct" then return end
+  D.DB()[kind] = on and true or false
+  if D.RefreshPlates then D.RefreshPlates() end
+  if D.RefreshPanel then D.RefreshPanel() end
+end
+-- Role picker lives in Settings as well as the window
+-- Menu (no-window players still steer the swords);
+-- one setter keeps panel, plates and Titan in step.
+function D.SetRoleOverride(role)
+  if not D.ValidRoleOverride(role) then return end
+  D.DB().roleOverride = role
+  if D.RefreshPlates then D.RefreshPlates() end
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
 end
@@ -368,13 +389,15 @@ SlashCmdList.IDATA = function(msg)
     if D.ToggleMeter then D.ToggleMeter() end
   elseif msg == "role auto" or msg == "role tank"
     or msg == "role healer" or msg == "role dps" then
-    D.DB().roleOverride = msg:sub(6)
+    D.SetRoleOverride(msg:sub(6))
     D.Print("role override: " .. D.DB().roleOverride)
     if D.RefreshPlates then D.RefreshPlates() end
     if D.RefreshPanel then D.RefreshPanel() end
     if D.RefreshBroker then D.RefreshBroker() end
   elseif msg == "roledebug" then
     D.Print(D.RoleDebugLine())
+  elseif msg == "platedebug" then
+    D.Print(D.PlateDebugLine and D.PlateDebugLine() or "platedebug unavailable")
   elseif msg == "pets" then
     D.SetIncludePets(not D.DB().includePets)
     D.Print("include pets: "

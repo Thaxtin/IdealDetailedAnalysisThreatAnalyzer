@@ -1579,22 +1579,22 @@ local function ToggleModeMenu(win)
             return
           elseif entry.kind == "plateEmblem"
             or entry.kind == "plateHolder"
-            or entry.kind == "platePct"
-            or entry.kind == "classIcons" then
+            or entry.kind == "platePct" then
+            D.SetPlateOption(entry.kind,
+              D.DB()[entry.kind] == false)
+            ToggleModeMenu(win) ToggleModeMenu(win)
+            return
+          elseif entry.kind == "classIcons" then
             local db = D.DB()
-            db[entry.kind] = db[entry.kind] == false
-            if D.RefreshPlates then D.RefreshPlates() end
+            db.classIcons = db.classIcons == false
             if D.ApplyAppearance then
               D.ApplyAppearance()
             end
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "role" then
-            D.DB().roleOverride =
-              D.NextRoleOverride(D.DB().roleOverride)
-            if D.RefreshPlates then D.RefreshPlates() end
-            if D.RefreshPanel then D.RefreshPanel() end
-            if D.RefreshBroker then D.RefreshBroker() end
+            D.SetRoleOverride(
+              D.NextRoleOverride(D.DB().roleOverride))
             ToggleModeMenu(win) ToggleModeMenu(win)
             return
           elseif entry.kind == "hideOOC"

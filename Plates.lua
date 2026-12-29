@@ -319,9 +319,108 @@ local function UpdatePlate(unit, plate)
 end
 
 local dirty = true
+local refreshCount, lastError = 0, nil
 function D.RefreshPlates() dirty = true end
+-- Copied: identity resync from Dino Nameplates Forever
+-- DNP_RefreshForeverVisiblePlates/DNP_GetForeverUnitForPhysicalPlate:
+-- Blizzard rebuilds/recycles physical plates in-place (friendly
+-- plate toggle on group join) without NAME_PLATE_UNIT_ADDED, so a
+-- cached unit->plate map points at stale/hidden plates. Rebind
+-- from C_NamePlate identity every refresh; hide orphan kits.
+local enumCount, unitCount, plateCount = 0, 0, 0
+local function BindPlate(unit, plate, seen)
+  if not (unit and plate) then return end
+  local forbidden = plate.IsForbidden and plate:IsForbidden()
+  if D.Readable(forbidden) and forbidden then return end
+  plates[unit] = plate; seen[unit] = true
+  if not kits[plate] then kits[plate] = MakeKit(plate) end
+end
+-- Copied: Dino DNP_GetForeverUnitForPhysicalPlate token resolve:
+-- plate's own token verified by identity, else identity scan.
+local function UnitForPlate(plate)
+  if plate.explicitUnitToken
+    or plate.explicitEnemyFrameOptions then return nil end
+  local token = plate.namePlateUnitToken or plate.unitToken
+  if D.Readable(token) and type(token) == "string"
+    and token:match("^nameplate%d+$")
+    and C_NamePlate.GetNamePlateForUnit(token) == plate then
+    return token
+  end
+  for i = 1, 40 do
+    local unit = "nameplate" .. i
+    if C_NamePlate.GetNamePlateForUnit(unit) == plate then
+      return unit
+    end
+  end
+end
+local function SyncPlates()
+  if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return end
+  local seen = {}
+  enumCount, unitCount, plateCount = 0, 0, 0
+  -- Direct physical enumeration (Dino DNP_RefreshForeverFrom-
+  -- BlizzardDriver): GetNamePlates is ground truth even when
+  -- token/UnitExists reads come back empty (John plates=0).
+  if C_NamePlate.GetNamePlates then
+    local ok, list = pcall(C_NamePlate.GetNamePlates)
+    if ok and type(list) == "table" then
+      enumCount = #list
+      for _, plate in ipairs(list) do
+        if plate and D.Readable(plate) then
+          BindPlate(UnitForPlate(plate), plate, seen)
+        end
+      end
+    end
+  end
+  for i = 1, 40 do
+    local unit = "nameplate" .. i
+    local exists = UnitExists and UnitExists(unit)
+    if D.Readable(exists) and exists then
+      unitCount = unitCount + 1
+    end
+    local plate = C_NamePlate.GetNamePlateForUnit(unit)
+    if plate then
+      plateCount = plateCount + 1
+      BindPlate(unit, plate, seen)
+    end
+  end
+  for unit, plate in pairs(plates) do
+    if not seen[unit] then
+      if kits[plate] then HideKit(kits[plate]) end
+      plates[unit] = nil
+    end
+  end
+end
+function D.PlateDebugLine()
+  local db = D.DB(); local np, nk = 0, 0
+  for _ in pairs(plates) do np = np + 1 end
+  for _ in pairs(kits) do nk = nk + 1 end
+  local band = UnitThreatSituation and UnitThreatSituation("player","target")
+  local _, _, pct = UnitDetailedThreatSituation and UnitDetailedThreatSituation("player","target") or nil
+  local grouped = IsInGroup and IsInGroup()
+  local function CVar(name)
+    local v = GetCVar and GetCVar(name)
+    return D.Readable(v) and tostring(v) or "?"
+  end
+  return "platedebug v" .. D.VERSION
+    .. " role=" .. D.PlayerRole()
+    .. " grouped=" .. tostring(D.Readable(grouped) and grouped or "secret/nil")
+    .. " pctTick=" .. tostring(db.platePct ~= false)
+    .. " emblemTick=" .. tostring(db.plateEmblem ~= false)
+    .. " holderTick=" .. tostring(db.plateHolder ~= false)
+    .. " plates=" .. np .. " kits=" .. nk
+    .. " enum=" .. enumCount .. " units=" .. unitCount
+    .. " getPlate=" .. plateCount
+    .. " cvarEnemy=" .. CVar("nameplateShowEnemies")
+    .. " cvarFriend=" .. CVar("nameplateShowFriends")
+    .. " refreshes=" .. refreshCount
+    .. " targetBand=" .. (D.IsSecret(band) and "secret" or tostring(band))
+    .. " targetPct=" .. (pct == nil and "nil" or (D.IsSecret(pct) and "secret" or "value"))
+    .. " lastError=" .. tostring(lastError)
+end
 
 local function RefreshAll()
+  refreshCount = refreshCount + 1
+  SyncPlates()
   local level = 0
   for unit, plate in pairs(plates) do
     -- One plate's secret surprise must not blank the rest.
@@ -371,6 +470,8 @@ function D.InitPlates()
   reg("UNIT_THREAT_LIST_UPDATE")
   reg("UNIT_TARGET")
   reg("PLAYER_TARGET_CHANGED")
+  reg("GROUP_ROSTER_UPDATE")
+  reg("PLAYER_ENTERING_WORLD")
   ev:SetScript("OnEvent", function(_, event, unit)
     if event == "NAME_PLATE_UNIT_ADDED" and unit then
       local plate = C_NamePlate
@@ -396,10 +497,11 @@ function D.InitPlates()
   -- arrives from the server every ~1-2s).
   if C_Timer and C_Timer.NewTicker then
     C_Timer.NewTicker(0.25, function()
-      if dirty then
-        dirty = false
-        RefreshAll()
-      end
+      -- Unconditional + pcall: a missed event or one refresh
+      -- error must never leave plates dead (John group-join).
+      dirty = false
+      local ok, err = pcall(RefreshAll)
+      if not ok then lastError = tostring(err) end
     end)
   end
 end

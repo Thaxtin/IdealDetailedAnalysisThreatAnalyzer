@@ -8,6 +8,7 @@
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
 local minimapCheck, autoResetCheck, roleBtn
+local plateChecks = {}
 local petsCheck, lockCheck
 local windowChecks, windowLabels = {}, {}
 local opacitySlider, opacityValue = nil, nil
@@ -38,6 +39,13 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.5", "Threat % and crossed swords now rebind "
+    .. "to Blizzard's current nameplates every refresh, "
+    .. "so joining a group (which rebuilds plates) can "
+    .. "no longer leave them dead until relog. The "
+    .. "plate ticks and Role picker also live in "
+    .. "Settings, so using no meter windows still "
+    .. "leaves every plate option in reach." },
   { "1.0.4", "The crossed swords now explain "
     .. "themselves in Settings and the listing: tank "
     .. "colours mean the opposite of DPS and healer "
@@ -345,6 +353,9 @@ function D.RefreshPanel()
   if roleBtn then
     roleBtn:SetText("Role: " .. D.DB().roleOverride)
   end
+  for kind, check in pairs(plateChecks) do
+    check:SetChecked(D.DB()[kind] ~= false)
+  end
   local wins = D.DB().windows
   for i, check in ipairs(windowChecks) do
     if wins[i] then
@@ -619,19 +630,41 @@ local function BuildPanel()
   resetHelp:SetTextColor(0.70, 0.64, 0.55)
   resetHelp:SetText("Fail-safe factory reset")
 
-  SectionHead(settings, "ROLE", -84)
+  SectionHead(settings, "ROLE & PLATES", -84)
   roleBtn = HouseButton(settings, "", 160, 24)
   roleBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -108)
   roleBtn:SetScript("OnClick", function()
-    D.DB().roleOverride =
-      D.NextRoleOverride(D.DB().roleOverride)
-    D.RefreshPanel()
-    if D.RefreshPlates then D.RefreshPlates() end
-    if D.RefreshBroker then D.RefreshBroker() end
+    D.SetRoleOverride(
+      D.NextRoleOverride(D.DB().roleOverride))
   end)
+  -- Plate ticks mirrored from the window Menu Plates
+  -- section (Thaxtin 2026-12-28): a player using no
+  -- info windows must still reach every plate option
+  -- from Settings. Same labels, same saved fields,
+  -- same SetPlateOption write path as the Menu.
+  local plateTicks = {
+    { "plateEmblem", "Crossed Swords Emblem", 204, -104 },
+    { "plateHolder", "Holder Name", 392, -104 },
+    { "platePct", "Threat %", 204, -128 },
+  }
+  for _, def in ipairs(plateTicks) do
+    local kind, label, x, y = def[1], def[2], def[3], def[4]
+    local check = CreateFrame("CheckButton", nil, settings,
+      "UICheckButtonTemplate")
+    check:SetPoint("TOPLEFT", settings, "TOPLEFT", x, y)
+    local fs = settings:CreateFontString(nil, "OVERLAY",
+      "GameFontNormal")
+    fs:SetPoint("LEFT", check, "RIGHT", 4, 0)
+    fs:SetText(label)
+    fs:SetTextColor(0.92, 0.90, 0.84)
+    check:SetScript("OnClick", function(self)
+      D.SetPlateOption(kind, self:GetChecked())
+    end)
+    plateChecks[kind] = check
+  end
   local roleHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
-  roleHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -140)
+  roleHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -158)
   roleHelp:SetWidth(484)
   roleHelp:SetJustifyH("LEFT")
   roleHelp:SetTextColor(0.92, 0.90, 0.84)
