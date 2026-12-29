@@ -199,7 +199,8 @@ end
 local function BarText()
   local role = D.PlayerRole and D.PlayerRole()
     or D.DB().roleOverride
-  return D.BrokerBarText(role)
+  local s=D.BrokerBarText(role)
+  return s
 end
 
 function D.RefreshBroker()
