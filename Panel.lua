@@ -8,6 +8,9 @@
 local D = IDATA
 local panel, pages, tabBtns = nil, {}, {}
 local minimapCheck, autoResetCheck, roleBtn
+local barCheck, snapCheck, barLockCheck
+local barDisplayChecks = {}
+local barScaleSlider, barScaleValue
 local plateChecks = {}
 local petsCheck, lockCheck
 local windowChecks, windowLabels = {}, {}
@@ -39,6 +42,41 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
+  { "1.0.6", "New: IDATA has its own bar showing your "
+    .. "resolved role - Tank, Healer or DPS, exactly what "
+    .. "the auto-switch decided. It snaps end to end with "
+    .. "the other Ideal bars into one strip you arrange: "
+    .. "drag the left end to move the whole strip, "
+    .. "drag a bar away to "
+    .. "break it loose and rearrange, hide one and "
+    .. "the gap closes. "
+    .. "Show bar and Snap to other Ideal bars ticks live "
+    .. "in Settings and every right-click menu; /idata "
+    .. "bar shows or hides it, and Bar scale sizes the "
+    .. "whole strip. Meter panels learned the same "
+    .. "manners: they snap to the side you approached, "
+    .. "flush at the edge you aligned to, never into a "
+    .. "seat another panel holds. This panel remembers "
+    .. "where you leave it and seats flush at a screen "
+    .. "edge. Tooltips and menus stay up while your "
+    .. "mouse is on them, with no timeout - a menu "
+    .. "closes when the mouse leaves it. A bar you drag loose stays "
+    .. "loose across reloads - the strip no longer "
+    .. "reforms around it. A new Lock bar tick in "
+    .. "Settings and every right-click menu pins the "
+    .. "bar so it cannot be dragged or broken loose. "
+    .. "Show Icon, Show Label Text and Show Colored "
+    .. "Text ticks now sit in Settings as well as on "
+    .. "every right-click menu, so what the bar readout "
+    .. "shows can be changed from either place. "
+    .. "Fixed: one part failing to start after a "
+    .. "reload could take the windows, minimap button "
+    .. "and bar down with it - each part now starts "
+    .. "on its own and retries, so IDATA cannot come "
+    .. "back from a reload missing."
+    .. "Bars, windows, this panel and the minimap "
+    .. "button keep their places across reloads and "
+    .. "screen-size changes." },
   { "1.0.5", "Threat % and crossed swords now rebind "
     .. "to Blizzard's current nameplates every refresh, "
     .. "so joining a group (which rebuilds plates) can "
@@ -105,6 +143,60 @@ local function HouseButton(parent, label, w, h)
   return btn
 end
 
+-- Canonical panel seat (1.0.6-T, bar arrangement lesson):
+-- one TOPLEFT point against UIParent, clamped on screen,
+-- flush to a screen edge inside the snap catch. Named
+-- frames otherwise get client layout-local restore that
+-- fights addon layout (Meter.lua ForeverMeter trap), so
+-- user-placed is cleared and our own saved point (main
+-- panel only) is the one truth.
+local panelDragged = false
+local function CanonicalPanelSeat(frame, save)
+  -- SetUserPlaced errors on a frame neither movable nor
+  -- resizable (Thaxtin live 2026-12-30: saved-seat
+  -- restore ran before SetMovable). Peer drag-stop
+  -- shapes (EllesmereUI Shifter, Naowh Move) only call
+  -- it on movable frames; guard the same way.
+  if frame.SetUserPlaced
+    and ((frame.IsMovable and frame:IsMovable())
+      or (frame.IsResizable and frame:IsResizable())) then
+    frame:SetUserPlaced(false)
+  end
+  local left, top = frame:GetLeft(), frame:GetTop()
+  if not left or not top then return end
+  -- Scale-aware (panel audit): GetLeft/GetTop and the
+  -- saved point are UIParent units; the anchor offset
+  -- is in the frame's scaled units, and the effective
+  -- size is size x scale.
+  local scale = frame:GetScale() or 1
+  if scale <= 0 then scale = 1 end
+  local x, y = D.PanelDropPoint(left, top,
+    frame:GetWidth() * scale,
+    frame:GetHeight() * scale,
+    UIParent:GetWidth(), UIParent:GetHeight())
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+    x / scale, y / scale)
+  if save then
+    local db = D.DB()
+    db.panelX, db.panelY = x, y
+  end
+end
+-- Scale-to-fit (panel audit): 560x900 overflows a
+-- short UIParent and the footer can never be dragged
+-- into view. Fit at build, on display change, and
+-- before show; saved point stays UIParent units.
+local function FitPanelToScreen(frame)
+  if not frame then return end
+  frame:SetScale(D.PanelFitScale(
+    UIParent:GetWidth(), UIParent:GetHeight(),
+    frame:GetWidth(), frame:GetHeight()))
+end
+local function PanelDragStart(self)
+  if self.Raise then self:Raise() end
+  self:StartMoving()
+end
+
 -- Fail-safe factory RESET confirm (0.4.24, family
 -- dress 0.4.25 Thaxtin: plain Blizzard popup replaced;
 -- banner swords 0.4.26, bigger 0.4.27 Thaxtin,
@@ -135,10 +227,12 @@ local function ConfirmFactoryReset()
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetClampedToScreen(true)
-    f:SetScript("OnDragStart",
-      function(self) self:StartMoving() end)
-    f:SetScript("OnDragStop",
-      function(self) self:StopMovingOrSizing() end)
+    if f.SetUserPlaced then f:SetUserPlaced(false) end
+    f:SetScript("OnDragStart", PanelDragStart)
+    f:SetScript("OnDragStop", function(self)
+      self:StopMovingOrSizing()
+      CanonicalPanelSeat(self, false)
+    end)
     if UISpecialFrames then
       UISpecialFrames[#UISpecialFrames + 1] =
         "IDATAFactoryResetConfirm"
@@ -350,6 +444,28 @@ function D.RefreshPanel()
   if lockCheck then
     lockCheck:SetChecked(D.DB().locked == true)
   end
+  if barCheck then
+    barCheck:SetChecked(D.DB().showBar ~= false)
+  end
+  if snapCheck then
+    snapCheck:SetChecked(D.DB().barSnap ~= false)
+  end
+  if barLockCheck then
+    barLockCheck:SetChecked(D.DB().barLocked == true)
+  end
+  for kind, check in pairs(barDisplayChecks) do
+    check:SetChecked(D.DB()[kind] ~= false)
+  end
+  if barScaleSlider then
+    local pct = math.floor(D.ClampBarScale(D.DB().barScale)
+      * 100 + 0.5)
+    barScaleSlider._syncing = true
+    barScaleSlider:SetValue(pct)
+    barScaleSlider._syncing = false
+    if barScaleValue then
+      barScaleValue:SetText(pct .. "%")
+    end
+  end
   if roleBtn then
     roleBtn:SetText("Role: " .. D.DB().roleOverride)
   end
@@ -443,21 +559,73 @@ local function BuildPanel()
   -- (Thaxtin screenshot 2026-12-26, 0.4.7).
   panel = CreateFrame("Frame", "IDATAPanel", UIParent,
     "BackdropTemplate")
-  panel:SetSize(560, 872)
-  panel:SetPoint("CENTER")
+  panel:SetSize(560, 900)
+  FitPanelToScreen(panel)
+  -- Movable BEFORE saved-seat restore: CanonicalPanelSeat
+  -- clears user-placed, which errors until movable.
+    panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetClampedToScreen(true)
+  if panel.SetUserPlaced then panel:SetUserPlaced(false) end
+  -- Saved seat wins; no saved seat is the SOP centre.
+  -- Restore canonicalizes visually only (save=false):
+  -- a temporary small screen must not overwrite the
+  -- saved spot (panel audit).
+  local db = D.NormalizePanelPoint(D.DB())
+  if db.panelX and db.panelY then
+    local scale = panel:GetScale() or 1
+    if scale <= 0 then scale = 1 end
+    panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+      db.panelX / scale, db.panelY / scale)
+    CanonicalPanelSeat(panel, false)
+  else
+    panel:SetPoint("CENTER")
+  end
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
     tile = true, tileSize = 32, edgeSize = 32,
     insets = { left = 11, right = 12, top = 12, bottom = 11 },
   })
-  panel:SetMovable(true)
-  panel:EnableMouse(true)
-  panel:RegisterForDrag("LeftButton")
-  panel:SetClampedToScreen(true)
-  panel:SetScript("OnDragStart", function(self) self:StartMoving() end)
+  panel:SetScript("OnDragStart", function(self)
+    panelDragged = true
+    PanelDragStart(self)
+  end)
   panel:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
+    CanonicalPanelSeat(self, true)
+    panelDragged = false
+  end)
+  -- Placement final word + display re-clamp (placement
+  -- sweep): reload mid-drag or a resolution/UI-scale
+  -- change must not strand or lose the seat. Only a
+  -- dragged/saved seat saves -- a centre panel stays
+  -- centre across screen changes.
+  local pev = CreateFrame("Frame")
+  pev:RegisterEvent("PLAYER_LOGOUT")
+  pev:RegisterEvent("DISPLAY_SIZE_CHANGED")
+  pev:RegisterEvent("UI_SCALE_CHANGED")
+  pev:SetScript("OnEvent", function(_, event)
+    local db = D.DB()
+    if event == "PLAYER_LOGOUT" then
+      -- Only a live drag saves at logout; a saved seat
+      -- already stands, and re-saving the clamped
+      -- visual seat would overwrite the original spot
+      -- after a temporary small screen (panel audit).
+      if panelDragged then
+        CanonicalPanelSeat(panel, true)
+        panelDragged = false
+      end
+    else
+      FitPanelToScreen(panel)
+      if db.panelX then
+        CanonicalPanelSeat(panel, false)
+      else
+        panel:ClearAllPoints()
+        panel:SetPoint("CENTER")
+      end
+    end
   end)
   if UISpecialFrames then
     UISpecialFrames[#UISpecialFrames + 1] = "IDATAPanel"
@@ -520,14 +688,23 @@ local function BuildPanel()
   title:SetText(D.FULL_NAME .. "  v" .. D.VERSION)
   title:SetTextColor(0.83, 0.69, 0.22)
   local size = 15
-  local okFont = title:SetFont("Interface\\AddOns\\"
-    .. D.ADDON_FOLDER .. "\\CinzelBold.ttf", size, "")
+  -- pcall the font set (own Meter.lua SetFont shape):
+  -- an unresolvable font asset must never error
+  -- BuildPanel -- EnsurePanel would retry the same
+  -- failing build on every click and no route (bar,
+  -- minimap, Titan, slash) could open the panel
+  -- (sim trace 2026-12-30: TogglePanel never reached
+  -- Show, direct Show worked).
+  local okFont = select(2, pcall(title.SetFont, title,
+    "Interface\\AddOns\\" .. D.ADDON_FOLDER
+    .. "\\CinzelBold.ttf", size, ""))
   if not okFont then
     title:SetFontObject("GameFontNormalLarge")
   else
     while size > 12 and title:GetStringWidth() > 500 do
       size = size - 1
-      title:SetFont("Interface\\AddOns\\" .. D.ADDON_FOLDER
+      pcall(title.SetFont, title,
+        "Interface\\AddOns\\" .. D.ADDON_FOLDER
         .. "\\CinzelBold.ttf", size, "")
     end
   end
@@ -558,10 +735,10 @@ local function BuildPanel()
   settings:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -8, 40)
   pages.settings = settings
 
-  SectionHead(settings, "GENERAL", -6)
+  SectionHead(settings, "GENERAL", -4)
   minimapCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
-  minimapCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 24, -30)
+  minimapCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 24, -24)
   local mmLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   mmLabel:SetPoint("LEFT", minimapCheck, "RIGHT", 4, 0)
@@ -579,7 +756,7 @@ local function BuildPanel()
   autoResetCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   autoResetCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    24, -54)
+    24, -45)
   local arLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   arLabel:SetPoint("LEFT", autoResetCheck, "RIGHT", 4, 0)
@@ -593,7 +770,7 @@ local function BuildPanel()
   -- Lock Windows also live in menus; panel carries them.
   petsCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
-  petsCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -30)
+  petsCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -24)
   local petsLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   petsLabel:SetPoint("LEFT", petsCheck, "RIGHT", 4, 0)
@@ -604,7 +781,7 @@ local function BuildPanel()
   end)
   lockCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
-  lockCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -54)
+  lockCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 250, -45)
   local lockLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   lockLabel:SetPoint("LEFT", lockCheck, "RIGHT", 4, 0)
@@ -613,26 +790,131 @@ local function BuildPanel()
   lockCheck:SetScript("OnClick", function(self)
     D.SetLocked(self:GetChecked() and true or false)
   end)
+  -- Show bar + Snap to other Ideal bars ticks and
+  -- Bar scale (1.0.6, SOP section 28): panel faces of
+  -- the mirror-menu ticks,
+  -- one write path each (SetShowBar/SetBarSnap in Core,
+  -- SetBarScale in Bar). Scale sizes the whole strip
+  -- when snapped, the loose bar alone otherwise.
+  barCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  barCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 24, -66)
+  local barLabel = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  barLabel:SetPoint("LEFT", barCheck, "RIGHT", 4, 0)
+  barLabel:SetText("Show bar")
+  barLabel:SetTextColor(0.92, 0.90, 0.84)
+  barCheck:SetScript("OnClick", function(self)
+    D.SetShowBar(self:GetChecked() and true or false)
+  end)
+  snapCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  snapCheck:SetPoint("TOPLEFT", settings, "TOPLEFT", 116, -66)
+  local snapLabel = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  snapLabel:SetPoint("LEFT", snapCheck, "RIGHT", 4, 0)
+  snapLabel:SetText("Snap to other Ideal bars")
+  snapLabel:SetTextColor(0.92, 0.90, 0.84)
+  snapCheck:SetScript("OnClick", function(self)
+    D.SetBarSnap(self:GetChecked() and true or false)
+  end)
+  -- GENERAL rows pitch 21 from -24 (Thaxtin screenshot
+  -- 2026-12-30: Lock bar row at -94 overlapped the
+  -- ROLE & PLATES head at -118; row now -87, 31 clear).
+  -- Lock bar (SOP section 28 Option B): locked bar
+  -- cannot be dragged or broken loose; panel face of
+  -- the mirror-menu tick, one write path SetBarLocked.
+  barLockCheck = CreateFrame("CheckButton", nil, settings,
+    "UICheckButtonTemplate")
+  barLockCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    24, -87)
+  local barLockLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  barLockLabel:SetPoint("LEFT", barLockCheck, "RIGHT", 4, 0)
+  barLockLabel:SetText("Lock bar")
+  barLockLabel:SetTextColor(0.92, 0.90, 0.84)
+  barLockCheck:SetScript("OnClick", function(self)
+    D.SetBarLocked(self:GetChecked() and true or false)
+  end)
+  -- What-show ticks mirrored in Settings (SOP section
+  -- 17/28 surface-settings mirror): Show Icon / Show
+  -- Label Text / Show Colored Text sit beside Lock bar
+  -- on the same row, same SetBarDisplay write path and
+  -- ~= false checked reads as the right-click menus, so
+  -- a hidden bar still leaves a way back. Copied: ITIME
+  -- UI.lua Settings what-show check() entries.
+  local barDisplayTicks = {
+    { "barShowIcon", "Show Icon", 116 },
+    { "barShowLabel", "Show Label Text", 216 },
+    { "barShowColored", "Show Colored Text", 356 },
+  }
+  for _, def in ipairs(barDisplayTicks) do
+    local kind, label, x = def[1], def[2], def[3]
+    local check = CreateFrame("CheckButton", nil, settings,
+      "UICheckButtonTemplate")
+    check:SetPoint("TOPLEFT", settings, "TOPLEFT", x, -87)
+    local fs = settings:CreateFontString(nil, "OVERLAY",
+      "GameFontNormal")
+    fs:SetPoint("LEFT", check, "RIGHT", 4, 0)
+    fs:SetText(label)
+    fs:SetTextColor(0.92, 0.90, 0.84)
+    check:SetScript("OnClick", function(self)
+      D.SetBarDisplay(kind,
+        self:GetChecked() and true or false)
+    end)
+    barDisplayChecks[kind] = check
+  end
+  local barScaleLabel = settings:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  barScaleLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    330, -76)
+  barScaleLabel:SetText("Bar scale")
+  barScaleLabel:SetTextColor(0.92, 0.90, 0.84)
+  barScaleValue = settings:CreateFontString(nil, "OVERLAY",
+    "GameFontNormal")
+  barScaleValue:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    496, -76)
+  barScaleValue:SetTextColor(1, 0.87, 0.60)
+  barScaleSlider = CreateFrame("Slider", nil, settings,
+    "BackdropTemplate")
+  barScaleSlider:SetOrientation("HORIZONTAL")
+  barScaleSlider:SetSize(88, 16)
+  barScaleSlider:SetPoint("TOPLEFT", settings, "TOPLEFT",
+    402, -74)
+  HouseBackdrop(barScaleSlider, 0.10, 0.08, 0.06)
+  barScaleSlider:SetMinMaxValues(60, 160)
+  barScaleSlider:SetValueStep(5)
+  barScaleSlider:SetObeyStepOnDrag(true)
+  local barThumb = barScaleSlider:CreateTexture(nil, "OVERLAY")
+  barThumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+  barThumb:SetVertexColor(0.85, 0.65, 0.25)
+  barThumb:SetSize(12, 16)
+  barScaleSlider:SetThumbTexture(barThumb)
+  barScaleSlider:SetScript("OnValueChanged",
+    function(self, value)
+      if self._syncing then return end
+      if D.SetBarScale then D.SetBarScale(value / 100) end
+    end)
   -- Fail-safe RESET (0.4.24, Thaxtin): top right, clear
   -- of every routine control, red label so it never
   -- reads as one. Confirm popup before anything wipes.
   local resetBtn = HouseButton(settings, "RESET", 144, 24)
   resetBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -30)
+    384, -26)
   resetBtn.label:SetTextColor(1, 0.38, 0.32)
   resetBtn:SetScript("OnClick", ConfirmFactoryReset)
   local resetHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
   resetHelp:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -58)
+    384, -52)
   resetHelp:SetWidth(144)
   resetHelp:SetJustifyH("CENTER")
   resetHelp:SetTextColor(0.70, 0.64, 0.55)
   resetHelp:SetText("Fail-safe factory reset")
 
-  SectionHead(settings, "ROLE & PLATES", -84)
+  SectionHead(settings, "ROLE & PLATES", -118)
   roleBtn = HouseButton(settings, "", 160, 24)
-  roleBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -108)
+  roleBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -136)
   roleBtn:SetScript("OnClick", function()
     D.SetRoleOverride(
       D.NextRoleOverride(D.DB().roleOverride))
@@ -643,9 +925,9 @@ local function BuildPanel()
   -- from Settings. Same labels, same saved fields,
   -- same SetPlateOption write path as the Menu.
   local plateTicks = {
-    { "plateEmblem", "Crossed Swords Emblem", 204, -104 },
-    { "plateHolder", "Holder Name", 392, -104 },
-    { "platePct", "Threat %", 204, -128 },
+    { "plateEmblem", "Crossed Swords Emblem", 204, -132 },
+    { "plateHolder", "Holder Name", 392, -132 },
+    { "platePct", "Threat %", 204, -156 },
   }
   for _, def in ipairs(plateTicks) do
     local kind, label, x, y = def[1], def[2], def[3], def[4]
@@ -664,7 +946,7 @@ local function BuildPanel()
   end
   local roleHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
-  roleHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -158)
+  roleHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -186)
   roleHelp:SetWidth(484)
   roleHelp:SetJustifyH("LEFT")
   roleHelp:SetTextColor(0.92, 0.90, 0.84)
@@ -676,7 +958,7 @@ local function BuildPanel()
     .. "tank/pet. DPS/healer: no swords safe, yellow "
     .. "closing, red mob on you.")
 
-  SectionHead(settings, "METER", -232)
+  SectionHead(settings, "METER", -260)
   -- One tick per window, up to thirteen in four columns: the
   -- John Proof way back for a hidden window. Mode named so
   -- the ticks read true; unused ticks hide (RefreshPanel).
@@ -686,7 +968,7 @@ local function BuildPanel()
     local check = CreateFrame("CheckButton", nil, settings,
       "UICheckButtonTemplate")
     check:SetPoint("TOPLEFT", settings, "TOPLEFT",
-      24 + col * 126, -250 - row * 20)
+      24 + col * 126, -278 - row * 20)
     local label = settings:CreateFontString(nil, "OVERLAY",
       "GameFontNormal")
     label:SetPoint("LEFT", check, "RIGHT", 4, 0)
@@ -706,7 +988,7 @@ local function BuildPanel()
   end
   local opacityLabel = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
-  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -326)
+  opacityLabel:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -354)
   opacityLabel:SetTextColor(0.92, 0.90, 0.84)
   opacityLabel:SetText("Meter background opacity")
   opacityValue = settings:CreateFontString(nil, "OVERLAY",
@@ -717,7 +999,7 @@ local function BuildPanel()
     "BackdropTemplate")
   opacitySlider:SetOrientation("HORIZONTAL")
   opacitySlider:SetSize(220, 16)
-  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -346)
+  opacitySlider:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -374)
   HouseBackdrop(opacitySlider, 0.10, 0.08, 0.06)
   opacitySlider:SetMinMaxValues(0, 100)
   opacitySlider:SetValueStep(5)
@@ -733,7 +1015,7 @@ local function BuildPanel()
   local showAllBtn = HouseButton(settings,
     "Show All Windows", 144, 24)
   showAllBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -338)
+    384, -366)
   showAllBtn:SetScript("OnClick", function()
     if D.ShowAllWindows then D.ShowAllWindows() end
   end)
@@ -742,7 +1024,7 @@ local function BuildPanel()
   local defaultSizeBtn = HouseButton(settings,
     "Default Window Size", 144, 24)
   defaultSizeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    384, -366)
+    384, -394)
   defaultSizeBtn:SetScript("OnClick", function()
     if D.DefaultAllMeterWindowSizes then
       D.DefaultAllMeterWindowSizes()
@@ -758,16 +1040,17 @@ local function BuildPanel()
   end)
   local opacityHelp = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormalSmall")
-  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -366)
+  opacityHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -394)
   opacityHelp:SetWidth(340)
   opacityHelp:SetJustifyH("LEFT")
   opacityHelp:SetTextColor(0.70, 0.64, 0.55)
   opacityHelp:SetText("0% is fully transparent. Functional "
     .. "ticks live in each window's Menu; appearance below.")
-  SectionHead(settings, "APPEARANCE", -394)
+  SectionHead(settings, "APPEARANCE", -422)
   scopeBtn = HouseButton(settings, "", 280, 24)
-  scopeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -418)
+  scopeBtn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -446)
   scopeBtn:SetScript("OnClick", function(self)
+    if D.HideHoverTooltips then D.HideHoverTooltips() end
     -- Dropdown: All Windows, then each window by mode.
     local menu = _G.IDATAAppearanceScopeMenu
     if not menu then
@@ -779,7 +1062,7 @@ local function BuildPanel()
       if level ~= 1 then return end
       local function Add(label, scope)
         local info = UIDropDownMenu_CreateInfo()
-        info.text = label
+        info.text = "|cffebe6d6" .. label .. "|r"
         info.checked = appearanceScope == scope
         info.isNotRadio = true
         info.func = function()
@@ -795,6 +1078,9 @@ local function BuildPanel()
       end
     end, "MENU")
     ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+    if D.WatchDropDownMenu then
+      D.WatchDropDownMenu(self)
+    end
   end)
   local function CycleBtn(y, getKey, list, applyKey)
     local btn = HouseButton(settings, "", 220, 24)
@@ -815,7 +1101,7 @@ local function BuildPanel()
   testCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   testCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    336, -414)
+    336, -442)
   local testLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   testLabel:SetPoint("LEFT", testCheck, "RIGHT", 4, 0)
@@ -826,17 +1112,17 @@ local function BuildPanel()
       D.SetTestDisplay(self:GetChecked() and true or false)
     end
   end)
-  fontBtn = CycleBtn(-450, nil, D.FONTS, "font")
-  bgBtn = CycleBtn(-480, nil, D.BACKGROUNDS, "background")
-  barBtn = CycleBtn(-510, nil, D.BAR_TEXTURES, "barTexture")
+  fontBtn = CycleBtn(-478, nil, D.FONTS, "font")
+  bgBtn = CycleBtn(-508, nil, D.BACKGROUNDS, "background")
+  barBtn = CycleBtn(-538, nil, D.BAR_TEXTURES, "barTexture")
   local sizeLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   sizeLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -450)
+    268, -478)
   sizeLabel:SetText("Font size")
   sizeLabel:SetTextColor(0.92, 0.90, 0.84)
   local minus = HouseButton(settings, "-", 28, 24)
-  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -470)
+  minus:SetPoint("TOPLEFT", settings, "TOPLEFT", 268, -498)
   sizeValue = settings:CreateFontString(nil, "OVERLAY",
     "GameFontNormal")
   sizeValue:SetPoint("LEFT", minus, "RIGHT", 10, 0)
@@ -857,12 +1143,12 @@ local function BuildPanel()
   local barHeightLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   barHeightLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -498)
+    268, -526)
   barHeightLabel:SetText("Bar height")
   barHeightLabel:SetTextColor(0.92, 0.90, 0.84)
   local barMinus = HouseButton(settings, "-", 28, 24)
   barMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    268, -518)
+    268, -546)
   barHeightValue = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   barHeightValue:SetPoint("LEFT", barMinus, "RIGHT", 10, 0)
@@ -885,7 +1171,7 @@ local function BuildPanel()
   borderCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   borderCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    400, -514)
+    400, -542)
   local borderLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   borderLabel:SetPoint("LEFT", borderCheck, "RIGHT", 4, 0)
@@ -899,7 +1185,7 @@ local function BuildPanel()
   end)
   local appHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -550)
+  appHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -578)
   appHelp:SetWidth(484)
   appHelp:SetJustifyH("LEFT")
   appHelp:SetTextColor(0.70, 0.64, 0.55)
@@ -913,14 +1199,14 @@ local function BuildPanel()
   -- dropdown + Preview stays here, out of the window
   -- Menu. Choosing or previewing never enables by
   -- itself; the tick does.
-  SectionHead(settings, "WARNING SOUNDS", -594)
+  SectionHead(settings, "WARNING SOUNDS", -622)
   -- Master tick below the section rule (1.0.3,
   -- Thaxtin screenshot: it sat on the gold line),
   -- grouped-only tick indented under it.
   warnCheck = CreateFrame("CheckButton", nil, settings,
     "UICheckButtonTemplate")
   warnCheck:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    360, -606)
+    360, -634)
   local warnLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnLabel:SetPoint("LEFT", warnCheck, "RIGHT", 4, 0)
@@ -932,7 +1218,7 @@ local function BuildPanel()
   warnGroupedCheck = CreateFrame("CheckButton", nil,
     settings, "UICheckButtonTemplate")
   warnGroupedCheck:SetPoint("TOPLEFT", settings,
-    "TOPLEFT", 384, -630)
+    "TOPLEFT", 384, -658)
   local warnGroupedLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnGroupedLabel:SetPoint("LEFT", warnGroupedCheck,
@@ -946,6 +1232,7 @@ local function BuildPanel()
     local btn = HouseButton(settings, "", 220, 24)
     btn:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, y)
     btn:SetScript("OnClick", function(self)
+      if D.HideHoverTooltips then D.HideHoverTooltips() end
       local menu = _G.IDATAWarningSoundMenu
       if not menu then
         menu = CreateFrame("Frame",
@@ -956,7 +1243,7 @@ local function BuildPanel()
         if level ~= 1 then return end
         for _, def in ipairs(D.WARNING_SOUNDS) do
           local info = UIDropDownMenu_CreateInfo()
-          info.text = def.label
+          info.text = "|cffebe6d6" .. def.label .. "|r"
           info.checked = D.DB()[field] == def.key
           info.isNotRadio = true
           info.func = function()
@@ -970,6 +1257,9 @@ local function BuildPanel()
         end
       end, "MENU")
       ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+    if D.WatchDropDownMenu then
+      D.WatchDropDownMenu(self)
+    end
     end)
     local preview = HouseButton(settings, "Preview", 90, 24)
     preview:SetPoint("TOPLEFT", settings, "TOPLEFT", 258, y)
@@ -980,9 +1270,9 @@ local function BuildPanel()
     end)
     return btn
   end
-  warnYellowBtn = SoundBtn(-654, "Yellow",
+  warnYellowBtn = SoundBtn(-682, "Yellow",
     "warningSoundYellow")
-  warnRedBtn = SoundBtn(-684, "Red", "warningSoundRed")
+  warnRedBtn = SoundBtn(-712, "Red", "warningSoundRed")
   -- Sound delay stepper (0.4.54, Thaxtin 07:13 EST):
   -- shared quiet period in seconds, default 5, 0-15,
   -- in the clear space right of the Preview buttons so
@@ -990,12 +1280,12 @@ local function BuildPanel()
   local warnDelayLabel = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayLabel:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -654)
+    366, -682)
   warnDelayLabel:SetText("Sound delay")
   warnDelayLabel:SetTextColor(0.92, 0.90, 0.84)
   local warnDelayMinus = HouseButton(settings, "-", 28, 24)
   warnDelayMinus:SetPoint("TOPLEFT", settings, "TOPLEFT",
-    366, -678)
+    366, -706)
   warnDelayValue = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormal")
   warnDelayValue:SetPoint("LEFT", warnDelayMinus, "RIGHT",
@@ -1017,7 +1307,7 @@ local function BuildPanel()
     function() StepWarningSoundDelay(1) end)
   local warnHelp = settings:CreateFontString(nil,
     "OVERLAY", "GameFontNormalSmall")
-  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -716)
+  warnHelp:SetPoint("TOPLEFT", settings, "TOPLEFT", 28, -744)
   warnHelp:SetWidth(484)
   warnHelp:SetJustifyH("LEFT")
   warnHelp:SetTextColor(0.70, 0.64, 0.55)
@@ -1194,20 +1484,66 @@ end
 -- Open (never toggle shut) the panel on Settings
 -- (0.4.41): the window Menu's Settings entry lands here,
 -- even if the panel was already up on another tab.
+-- Build-failure reset (gone-after-reload): a
+-- BuildPanel error left `panel` set and half-built;
+-- every later toggle showed/hid the partial panel and
+-- never rebuilt. On failure, drop the partial frame
+-- so the next open builds fresh.
+local function EnsurePanel()
+  if panel then return true end
+  local ok, err = pcall(BuildPanel)
+  if not ok then
+    if panel then panel:Hide() end
+    panel = nil
+    -- Never swallow: a silent BuildPanel failure made
+    -- every left-click route dead with no error to
+    -- report (Thaxtin live 2026-12-30, sim-traced).
+    -- Reset above so the next open rebuilds fresh,
+    -- then surface the error like IDLE TogglePanel
+    -- (no pcall there at all).
+    error(err, 0)
+  end
+  return true
+end
 function D.OpenSettings()
-  if not panel then BuildPanel() end
+  if not EnsurePanel() then return end
+  FitPanelToScreen(panel)
+  if D.DB().panelX then
+    CanonicalPanelSeat(panel, false)
+  end
   D.RefreshPanel()
   panel:Show()
+  if panel.Raise then panel:Raise() end
   ShowPage("settings")
 end
 
+-- Factory RESET re-seats the panel centre in-session
+-- (placement sweep 2026-12-30): the wipe cleared
+-- panelX/panelY but the built panel stayed at its
+-- custom spot and the next drag re-saved it, quietly
+-- un-resetting the seat until reload. Copied: panel
+-- build no-saved-point centre branch.
+function D.ResetPanelSeatAfterFactoryReset()
+  panelDragged = false
+  if not panel then return end
+  FitPanelToScreen(panel)
+  panel:ClearAllPoints()
+  panel:SetPoint("CENTER")
+  if panel.SetUserPlaced then panel:SetUserPlaced(false) end
+end
+
 function D.TogglePanel()
-  if not panel then BuildPanel() end
+  if not EnsurePanel() then return end
   if panel:IsShown() then
     panel:Hide()
   else
+    FitPanelToScreen(panel)
+    if D.DB().panelX then
+      CanonicalPanelSeat(panel, false)
+    end
     D.RefreshPanel()
     panel:Show()
+    if panel.Raise then panel:Raise() end
     ShowPage("settings")
   end
 end

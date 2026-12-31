@@ -5,7 +5,14 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.5"
+D.VERSION = "1.0.6-T"
+-- Copied: IsTestBuild from IdealReminderSystem/Core.lua:243
+-- (SOP section 27); publish drops the -T and the marker
+-- code with it.
+function D.IsTestBuild()
+  return type(D.VERSION) == "string"
+    and D.VERSION:sub(-2) == "-T"
+end
 -- Settled hook (Thaxtin, 2026-12-26 06:32 EST): About
 -- under the title and .toc Notes verbatim (house pattern).
 D.HOOK = "Details! We don't need no stinking details!"
@@ -326,6 +333,18 @@ local ROLE_LABEL = { tank = "Tank", healer = "Healer",
 function D.RoleLabel(role)
   return ROLE_LABEL[role] or "DPS"
 end
+-- Feed label is the acronym exactly (SOP 23:
+-- label = acronym, text = useful info; Titan/Bazooka
+-- hosts render label .. ": " .. text, so a separator
+-- baked into the label doubles it live -- "IDATA: :
+-- DPS"). The standalone bar replicates that rendered
+-- Titan text from the same source: RoleBarText adds
+-- the separator bar-side only (peer ITIME Titan.lua
+-- label = "ITIME", bar prefix "ITIME: "; IMOB's
+-- "IMOB: " is its native Titan buttonTextFunction
+-- pair, a different route). Minimap carries no label
+-- text (icon only; tooltip header acronym + version).
+D.BROKER_LABEL = "IDATA"
 function D.BrokerBarText(role)
   return D.RoleLabel(role)
 end
@@ -1216,10 +1235,18 @@ function D.ScrollbarModel(total, visible, offset, trackH)
   return { shown = true, thumbH = thumbH, thumbY = thumbY }
 end
 
+-- Finite saved number (placement sweep 2026-12-30):
+-- NaN/inf from a corrupt/hand-edited SavedVariables
+-- passed type checks straight into SetPoint/clamps.
+function D.FiniteNumber(v)
+  return type(v) == "number" and v == v
+    and v ~= math.huge and v ~= -math.huge
+end
+
 -- Clamp a dragged size; non-numbers fall back to the default.
 function D.ClampMeterSize(w, h, barHeight)
-  if type(w) ~= "number" then w = D.METER_DEFAULT_W end
-  if type(h) ~= "number" then
+  if not D.FiniteNumber(w) then w = D.METER_DEFAULT_W end
+  if not D.FiniteNumber(h) then
     h = D.MeterDefaultHeight(barHeight)
   end
   w = math.max(D.METER_MIN_W, math.min(D.METER_MAX_W, w))
@@ -1230,7 +1257,7 @@ end
 
 -- Background opacity 0..1, transparent (0) by default (0.1.3).
 function D.ClampOpacity(v)
-  if type(v) ~= "number" then return 0 end
+  if not D.FiniteNumber(v) then return 0 end
   return math.max(0, math.min(1, v))
 end
 
@@ -1245,87 +1272,190 @@ function D.ChromeAlphas(opacity)
 end
 
 -- Snap/clamp (0.1.9 ForeverMeter shape, 0.2.1 extension, study
--- addendum 2026-12-25): dropped near the other window's edge, a
--- window anchors to it with a 2px gap and follows it; dragging
--- the follower detaches it. FM snaps all four sides but needs
--- the cross-axis edges within 15 too, so side-by-side drops
--- effectively never caught (Thaxtin live: "snapping currently
--- is only from top to bottom", "finicky"). Ours keeps the FM
--- mechanism and widens the catch: edge within 24, alignment
--- within 48 on either flush edge, nearest side wins, anchor
--- seats flush. Beyond either bound = no snap, so dragging
--- apart still detaches. Rects are { left, right, top, bottom }.
+-- addendum 2026-12-25): dropped near the other panel's edge, a
+-- meter panel anchors to it with a 2px gap and follows it;
+-- dragging the follower detaches it. FM snaps all four sides
+-- but needs the cross-axis edges within 15 too, so side-by-side
+-- drops effectively never caught (Thaxtin live: "snapping
+-- currently is only from top to bottom", "finicky"). Ours keeps
+-- the FM mechanism and widens the catch: edge within 24,
+-- alignment within 48 on either flush edge, nearest side wins,
+-- anchor seats flush. Beyond either bound = no snap, so
+-- dragging apart still detaches. Rects are
+-- { left, right, top, bottom }.
+-- Bar-strip lessons folded back (1.0.6-T): approach centre
+-- gates the candidate side (an overlapping drop from the left
+-- must not score the far RIGHT seat and land inside the pile),
+-- the nearer flush cross edge is the seat alignment (a
+-- right/bottom-aligned drop no longer jumps to left/top), and
+-- BestSnap rejects a seat another shown panel already occupies.
 D.SNAP_THRESHOLD = 24
 D.SNAP_ALIGN = 48
 D.SNAP_GAP = 2
 local SNAP_SIDES = { BOTTOM = true, TOP = true,
   RIGHT = true, LEFT = true }
 function D.ValidSnapSide(side) return SNAP_SIDES[side] == true end
+-- Canonical seat alignment for a side: TOP/BOTTOM seats align
+-- LEFT or RIGHT, LEFT/RIGHT seats align TOP or BOTTOM. Junk
+-- or cross-axis values canonicalize to the start edge, so a
+-- saved anchor from before alignments existed seats exactly
+-- as it always did.
+function D.SnapAlign(side, align)
+  if side == "TOP" or side == "BOTTOM" then
+    return align == "RIGHT" and "RIGHT" or "LEFT"
+  elseif side == "LEFT" or side == "RIGHT" then
+    return align == "BOTTOM" and "BOTTOM" or "TOP"
+  end
+  return nil
+end
 
--- Side of `other` that `rect` was dropped against, or nil.
--- Every side is scored (edge distance + alignment distance)
--- and the nearest wins, so corner drops go to the side the
--- hand was closest to, never to check order.
+local function ValidRect(rect)
+  if type(rect) ~= "table" then return false end
+  for i = 1, 4 do
+    if type(rect[i]) ~= "number" or rect[i] ~= rect[i] then
+      return false
+    end
+  end
+  return rect[2] > rect[1] and rect[3] > rect[4]
+end
+
+-- Side of `other` that `rect` was dropped against, the flush
+-- cross edge it aligned to, and the score -- or nil. Every
+-- approachable side is scored (edge distance + alignment
+-- distance) and the nearest wins, so corner drops go to the
+-- side the hand was closest to, never to check order.
+-- Copied: approach-centre gate from D.BarSnapSide below
+-- (bar left-snap fix, Thaxtin live 2026-12-30), widened from
+-- LEFT/RIGHT to all four panel sides.
 function D.SnapSide(rect, other, threshold, align)
   threshold = threshold or D.SNAP_THRESHOLD
   align = align or D.SNAP_ALIGN
-  for i = 1, 4 do
-    if type(rect[i]) ~= "number"
-      or type(other[i]) ~= "number" then
-      return nil
-    end
+  if not ValidRect(rect) or not ValidRect(other) then
+    return nil
   end
-  local crossH = math.min(math.abs(rect[1] - other[1]),
-    math.abs(rect[2] - other[2]))
-  local crossV = math.min(math.abs(rect[3] - other[3]),
-    math.abs(rect[4] - other[4]))
-  local candidates = {
-    { side = "BOTTOM", edge = math.abs(rect[3] - other[4]),
-      cross = crossH },
-    { side = "TOP", edge = math.abs(rect[4] - other[3]),
-      cross = crossH },
-    { side = "RIGHT", edge = math.abs(rect[1] - other[2]),
-      cross = crossV },
-    { side = "LEFT", edge = math.abs(rect[2] - other[1]),
-      cross = crossV },
-  }
-  local best, bestScore = nil, nil
+  local centreX = (rect[1] + rect[2]) / 2
+  local centreY = (rect[3] + rect[4]) / 2
+  local otherCentreX = (other[1] + other[2]) / 2
+  local otherCentreY = (other[3] + other[4]) / 2
+  local leftCross = math.abs(rect[1] - other[1])
+  local rightCross = math.abs(rect[2] - other[2])
+  local topCross = math.abs(rect[3] - other[3])
+  local bottomCross = math.abs(rect[4] - other[4])
+  local candidates = {}
+  if centreY <= otherCentreY then
+    candidates[#candidates + 1] = { side = "BOTTOM",
+      edge = math.abs(rect[3] - other[4]),
+      cross = math.min(leftCross, rightCross),
+      align = rightCross < leftCross and "RIGHT" or "LEFT" }
+  end
+  if centreY >= otherCentreY then
+    candidates[#candidates + 1] = { side = "TOP",
+      edge = math.abs(rect[4] - other[3]),
+      cross = math.min(leftCross, rightCross),
+      align = rightCross < leftCross and "RIGHT" or "LEFT" }
+  end
+  if centreX >= otherCentreX then
+    candidates[#candidates + 1] = { side = "RIGHT",
+      edge = math.abs(rect[1] - other[2]),
+      cross = math.min(topCross, bottomCross),
+      align = bottomCross < topCross and "BOTTOM" or "TOP" }
+  end
+  if centreX <= otherCentreX then
+    candidates[#candidates + 1] = { side = "LEFT",
+      edge = math.abs(rect[2] - other[1]),
+      cross = math.min(topCross, bottomCross),
+      align = bottomCross < topCross and "BOTTOM" or "TOP" }
+  end
+  local best, bestAlign, bestScore = nil, nil, nil
   for _, c in ipairs(candidates) do
     if c.edge <= threshold and c.cross <= align then
       local score = c.edge + c.cross
       if bestScore == nil or score < bestScore then
-        best, bestScore = c.side, score
+        best, bestAlign, bestScore = c.side, c.align, score
       end
     end
   end
-  return best
+  return best, bestAlign, bestScore
 end
 
--- Nearest snap among many windows (0.3.1): others is a list
--- of { index =, rect = }; returns index, side or nil.
-function D.BestSnap(rect, others)
-  local bestIndex, bestSide, bestScore = nil, nil, nil
+-- The rect `rect` would occupy seated flush against `other`
+-- on `side` with the 2px gap, cross edge per `align`.
+function D.SnapSeatRect(rect, other, side, align)
+  if not ValidRect(rect) or not ValidRect(other)
+      or not D.ValidSnapSide(side) then
+    return nil
+  end
+  align = D.SnapAlign(side, align)
+  local w, h = rect[2] - rect[1], rect[3] - rect[4]
+  local left, top
+  if side == "BOTTOM" then
+    left = align == "RIGHT" and other[2] - w or other[1]
+    top = other[4] - D.SNAP_GAP
+  elseif side == "TOP" then
+    left = align == "RIGHT" and other[2] - w or other[1]
+    top = other[3] + D.SNAP_GAP + h
+  elseif side == "RIGHT" then
+    left = other[2] + D.SNAP_GAP
+    top = align == "BOTTOM" and other[4] + h or other[3]
+  else -- LEFT
+    left = other[1] - D.SNAP_GAP - w
+    top = align == "BOTTOM" and other[4] + h or other[3]
+  end
+  return { left, left + w, top, top - h }
+end
+
+local function RectsOverlap(a, b)
+  return ValidRect(a) and ValidRect(b)
+    and a[1] < b[2] and a[2] > b[1]
+    and a[3] > b[4] and a[4] < b[3]
+end
+
+-- Nearest snap among many panels (0.3.1): others is a list
+-- of { index =, rect = } (shown panels, the snap targets);
+-- blockers optionally lists every panel whose seat counts
+-- as occupied, hidden included (DuplicatePlacement counts
+-- hidden panels the same way, so Show All never reveals a
+-- pile). Returns index, side, align, score or nil. A
+-- candidate whose seat would overlap a third panel is a
+-- conflicted claim -- rejected, so the next-nearest free
+-- seat wins instead of stacking two panels in one seat
+-- (bar canonicalize lesson).
+function D.BestSnap(rect, others, blockers, screenW,
+    screenH)
+  local bestIndex, bestSide, bestAlign, bestScore =
+    nil, nil, nil, nil
   for _, other in ipairs(others or {}) do
-    local side = D.SnapSide(rect, other.rect)
+    local side, align, score = D.SnapSide(rect, other.rect)
     if side then
-      local o = other.rect
-      local crossH = math.min(math.abs(rect[1] - o[1]),
-        math.abs(rect[2] - o[2]))
-      local crossV = math.min(math.abs(rect[3] - o[3]),
-        math.abs(rect[4] - o[4]))
-      local edge = side == "BOTTOM" and math.abs(rect[3] - o[4])
-        or side == "TOP" and math.abs(rect[4] - o[3])
-        or side == "RIGHT" and math.abs(rect[1] - o[2])
-        or math.abs(rect[2] - o[1])
-      local cross = (side == "BOTTOM" or side == "TOP")
-        and crossH or crossV
-      local score = edge + cross
-      if bestScore == nil or score < bestScore then
-        bestIndex, bestSide, bestScore = other.index, side, score
+      local seat = D.SnapSeatRect(rect, other.rect,
+        side, align)
+      -- Seat fully on screen (DuplicatePlacement
+      -- seatFree shape): edge drops snapped the
+      -- follower partly/fully off screen and persisted
+      -- it (placement sweep 2026-12-30).
+      local occupied = false
+      if seat and D.FiniteNumber(screenW)
+          and D.FiniteNumber(screenH)
+          and screenW > 0 and screenH > 0
+          and (seat[1] < 0 or seat[2] > screenW
+            or seat[4] < 0 or seat[3] > screenH) then
+        occupied = true
+      end
+      for _, blocker in ipairs(blockers or others) do
+        if blocker.index ~= other.index
+            and RectsOverlap(seat, blocker.rect) then
+          occupied = true
+          break
+        end
+      end
+      if not occupied and (bestScore == nil
+          or score < bestScore) then
+        bestIndex, bestSide, bestAlign, bestScore =
+          other.index, side, align, score
       end
     end
   end
-  return bestIndex, bestSide
+  return bestIndex, bestSide, bestAlign, bestScore
 end
 
 -- Duplicate placement (0.4.22, Thaxtin 03:25 EST live:
@@ -1404,7 +1534,8 @@ function D.DuplicatePlacement(sourceIndex, w, h, others,
       end
       if seatFree(left, top) then
         return { x = left, y = top,
-          anchor = { to = other.index, side = side } }
+          anchor = { to = other.index, side = side,
+            align = D.SnapAlign(side) } }
       end
     end
   end
@@ -1431,16 +1562,18 @@ function D.DuplicateWindow(windows, index, placement)
     w = src.w, h = src.h, shown = true,
     hideOOC = src.hideOOC == true,
     hideSolo = src.hideSolo == true,
-    x = type(src.x) == "number" and src.x + 24 or nil,
-    y = type(src.y) == "number" and src.y - 24 or nil,
+    x = D.FiniteNumber(src.x) and src.x + 24 or nil,
+    y = D.FiniteNumber(src.y) and src.y - 24 or nil,
   }
   if type(placement) == "table"
-    and type(placement.x) == "number"
-    and type(placement.y) == "number" then
+    and D.FiniteNumber(placement.x)
+    and D.FiniteNumber(placement.y) then
     copy.x, copy.y = placement.x, placement.y
     if type(placement.anchor) == "table" then
       copy.anchor = { to = placement.anchor.to,
-        side = placement.anchor.side }
+        side = placement.anchor.side,
+        align = D.SnapAlign(placement.anchor.side,
+          placement.anchor.align) }
     end
   end
   windows[#windows + 1] = copy
@@ -1470,19 +1603,38 @@ end
 
 -- Anchor seat for a snapped side (FM ANCHOR_POINTS shape):
 -- follower point, parent point, offsets with the 2px gap.
--- Flush on the cross axis: TOP/BOTTOM share the left edge,
--- LEFT/RIGHT share the top edge, wherever the drop landed
--- inside the alignment tolerance.
+-- Flush on the cross axis at the edge the drop aligned to:
+-- TOP/BOTTOM share the left or right edge, LEFT/RIGHT the
+-- top or bottom edge. No align (saved before alignments)
+-- seats at the start edge exactly as before.
 local SNAP_ANCHORS = {
-  BOTTOM = { "TOPLEFT", "BOTTOMLEFT", 0, -D.SNAP_GAP },
-  TOP = { "BOTTOMLEFT", "TOPLEFT", 0, D.SNAP_GAP },
-  RIGHT = { "TOPLEFT", "TOPRIGHT", D.SNAP_GAP, 0 },
-  LEFT = { "TOPRIGHT", "TOPLEFT", -D.SNAP_GAP, 0 },
+  BOTTOM = {
+    LEFT = { "TOPLEFT", "BOTTOMLEFT", 0, -D.SNAP_GAP },
+    RIGHT = { "TOPRIGHT", "BOTTOMRIGHT", 0, -D.SNAP_GAP },
+  },
+  TOP = {
+    LEFT = { "BOTTOMLEFT", "TOPLEFT", 0, D.SNAP_GAP },
+    RIGHT = { "BOTTOMRIGHT", "TOPRIGHT", 0, D.SNAP_GAP },
+  },
+  RIGHT = {
+    TOP = { "TOPLEFT", "TOPRIGHT", D.SNAP_GAP, 0 },
+    BOTTOM = { "BOTTOMLEFT", "BOTTOMRIGHT", D.SNAP_GAP, 0 },
+  },
+  LEFT = {
+    TOP = { "TOPRIGHT", "TOPLEFT", -D.SNAP_GAP, 0 },
+    BOTTOM = { "BOTTOMRIGHT", "BOTTOMLEFT", -D.SNAP_GAP, 0 },
+  },
 }
-function D.SnapAnchorPoint(side) return SNAP_ANCHORS[side] end
+function D.SnapAnchorPoint(side, align)
+  local seats = SNAP_ANCHORS[side]
+  if not seats then return nil end
+  return seats[D.SnapAlign(side, align)]
+end
 
--- A saved anchor, normalized: { to = other index, side } or
--- nil. Self-anchors and junk sides never survive a reload.
+-- A saved anchor, normalized: { to = other index, side,
+-- align } or nil. Self-anchors and junk sides never survive
+-- a reload; a junk alignment canonicalizes to the start
+-- edge instead of killing an otherwise good anchor.
 function D.NormalizeAnchor(saved, index)
   if type(saved) ~= "table" then return nil end
   local to = saved.to
@@ -1491,7 +1643,8 @@ function D.NormalizeAnchor(saved, index)
     or not D.ValidSnapSide(saved.side) then
     return nil
   end
-  return { to = to, side = saved.side }
+  return { to = to, side = saved.side,
+    align = D.SnapAlign(saved.side, saved.align) }
 end
 
 -- Anchor chain valid (no cycle back to the window itself)?
@@ -1510,11 +1663,130 @@ function D.AnchorValid(windows, index)
     and windows[index].anchor ~= nil
 end
 
--- Header drag-start state (0.2.0): dragging a snapped follower
--- detaches it (peer behaviour; dragging the parent carries the
--- follower via its frame anchor, untouched here). Returns true
--- when an anchor was cleared. Pure; Meter.lua re-seats the
--- frame at its current point before StartMoving.
+-- Heal conflicting saved anchor claims into one consistent
+-- arrangement (bar BarStripCanonicalize lesson): cycles and
+-- dangling targets detach first (index order, so one side of
+-- a mutual claim survives), then an exact duplicate seat
+-- claim -- same parent, side and alignment -- detaches the
+-- later claimant to its saved absolute point instead of
+-- stacking two panels in one seat. Branching to different
+-- sides/alignments is a real arrangement and is never
+-- touched. Returns how many anchors were detached.
+-- Copied: none -- new, peer-checked D.BarStripCanonicalize
+-- conflict census (duplicate/contradicting/cycling claims)
+-- adapted to the panel anchor graph.
+function D.CanonicalizeWindowAnchors(windows)
+  if type(windows) ~= "table" then return 0 end
+  local changed = 0
+  for index, win in ipairs(windows) do
+    if type(win) == "table" and win.anchor then
+      win.anchor = D.NormalizeAnchor(win.anchor, index)
+      if win.anchor and (not windows[win.anchor.to]
+          or not D.AnchorValid(windows, index)) then
+        win.anchor = nil
+        changed = changed + 1
+      end
+    end
+  end
+  local claimed = {}
+  for _, win in ipairs(windows) do
+    if type(win) == "table" and win.anchor then
+      local key = win.anchor.to .. "|" .. win.anchor.side
+        .. "|" .. D.SnapAlign(win.anchor.side,
+          win.anchor.align)
+      if claimed[key] then
+        win.anchor = nil
+        changed = changed + 1
+      else
+        claimed[key] = true
+      end
+    end
+  end
+  -- Overlap-aware pass (panel audit 2026-12-30): exact
+  -- duplicate keys were not the only pile -- BOTTOM/LEFT
+  -- and BOTTOM/RIGHT followers of one parent at equal
+  -- width occupy the identical rect, and Size All /
+  -- connected resize equalizes widths, manufacturing
+  -- that pile from a legal arrangement. Resolve seat
+  -- rects from roots; a follower whose seat overlaps
+  -- an already-claimed seat detaches to that seat's
+  -- point (visual place kept, claim dropped).
+  -- Copied: BestSnap blocker-overlap rejection shape.
+  local rects = {}
+  local function SeatRect(index, depth)
+    if rects[index] then return rects[index] end
+    local win = windows[index]
+    if type(win) ~= "table" or depth > #windows then
+      return nil
+    end
+    local w = D.FiniteNumber(win.w) and win.w
+      or D.METER_DEFAULT_W
+    local h = D.FiniteNumber(win.h) and win.h
+      or D.METER_DEFAULT_H
+    local left, top
+    if win.anchor and windows[win.anchor.to] then
+      local p = SeatRect(win.anchor.to, depth + 1)
+      if not p then return nil end
+      local pw = p[2] - p[1]
+      local ph = p[3] - p[4]
+      local side = win.anchor.side
+      local align = D.SnapAlign(side, win.anchor.align)
+      if side == "BOTTOM" then
+        top = p[4] - D.SNAP_GAP
+        left = align == "RIGHT" and (p[2] - w) or p[1]
+      elseif side == "TOP" then
+        top = p[3] + D.SNAP_GAP + h
+        left = align == "RIGHT" and (p[2] - w) or p[1]
+      elseif side == "RIGHT" then
+        left = p[2] + D.SNAP_GAP
+        top = align == "BOTTOM" and (p[4] + h) or p[3]
+      elseif side == "LEFT" then
+        left = p[1] - D.SNAP_GAP - w
+        top = align == "BOTTOM" and (p[4] + h) or p[3]
+      end
+      local _ = pw + ph
+    elseif D.FiniteNumber(win.x)
+        and D.FiniteNumber(win.y) then
+      left, top = win.x, win.y
+    end
+    if not left or not top then return nil end
+    rects[index] = { left, left + w, top, top - h }
+    return rects[index]
+  end
+  local seats = {}
+  for index, win in ipairs(windows) do
+    local rect = SeatRect(index, 0)
+    if rect then
+      local pile = false
+      if type(win) == "table" and win.anchor then
+        for _, other in ipairs(seats) do
+          if rect[1] < other[2] - 0.5
+              and other[1] < rect[2] - 0.5
+              and rect[4] < other[3] - 0.5
+              and other[4] < rect[3] - 0.5 then
+            pile = true
+            break
+          end
+        end
+      end
+      if pile then
+        win.anchor = nil
+        win.x, win.y = rect[1], rect[3]
+        changed = changed + 1
+      end
+      seats[#seats + 1] = rect
+    end
+  end
+  return changed
+end
+
+-- Header drag detach state: dragging a snapped follower
+-- detaches it at DROP (placement sweep 2026-12-30:
+-- clearing at drag-start lost the seat when the drag
+-- was interrupted; Meter.lua keeps the saved anchor
+-- until drag-stop snap-or-clear, re-seating only the
+-- frame absolute before StartMoving). Pure helper kept
+-- for the drop-side clear shape.
 function D.DragDetach(state)
   if type(state) == "table" and state.anchor ~= nil then
     state.anchor = nil
@@ -1535,6 +1807,80 @@ function D.ClampRectToScreen(left, top, w, h, screenW, screenH)
   if type(screenH) == "number" and screenH > 0 then
     top = math.max(math.min(h or 0, screenH),
       math.min(top, screenH))
+  end
+  return left, top
+end
+
+-- Main panel seat (1.0.6-T, bar arrangement lesson): the
+-- panel's saved point is one canonical TOPLEFT point,
+-- junk-proofed on load; a drop within the snap catch of a
+-- screen edge seats flush to that edge, everything else
+-- clamps on screen. No saved point = SOP centre, as before.
+function D.NormalizePanelPoint(db)
+  db = type(db) == "table" and db or {}
+  local x, y = db.panelX, db.panelY
+  if not D.FiniteNumber(x) or not D.FiniteNumber(y) then
+    db.panelX, db.panelY = nil, nil
+  end
+  return db
+end
+-- Minimap angle, junk-proofed: a non-number/NaN saved
+-- angle errored math.rad / seated the button nowhere;
+-- wrap to [0, 360) so the saved value is canonical
+-- across reload (default 200 stands as written).
+function D.NormalizeMinimapAngle(db)
+  db = type(db) == "table" and db or {}
+  local a = db.minimapAngle
+  if type(a) ~= "number" or a ~= a
+      or a == math.huge or a == -math.huge then
+    a = 200
+  end
+  db.minimapAngle = a % 360
+  -- Show tick boolean too (copied IOPEN/IGROW type
+  -- guards): junk saved value showed the button with
+  -- the tick checked, self-healing only on flip.
+  if type(db.minimapShow) ~= "boolean" then
+    db.minimapShow = true
+  end
+  return db
+end
+-- Panel scale-to-fit (panel audit 2026-12-30): the
+-- settings panel is 560x900; on a UIParent shorter
+-- than 900 the centre seat overflowed and the footer
+-- sat off screen with no drag able to reveal it.
+-- Copied: ITIME clampPanelHeight screenH-40 cap +
+-- IGROW UI.PanelScale shape, as a pure scale.
+function D.PanelFitScale(screenW, screenH, w, h)
+  local scale = 1
+  if D.FiniteNumber(screenW) and screenW > 40
+      and D.FiniteNumber(w) and w > 0 then
+    scale = math.min(scale, (screenW - 40) / w)
+  end
+  if D.FiniteNumber(screenH) and screenH > 40
+      and D.FiniteNumber(h) and h > 0 then
+    scale = math.min(scale, (screenH - 40) / h)
+  end
+  if scale <= 0 then return 1 end
+  return scale
+end
+function D.PanelDropPoint(left, top, w, h, screenW, screenH)
+  left, top = D.ClampRectToScreen(left, top, w, h,
+    screenW, screenH)
+  if type(screenW) == "number" and screenW > 0
+      and type(w) == "number" and w > 0 then
+    if w >= screenW or left <= D.SNAP_THRESHOLD then
+      left = 0
+    elseif screenW - (left + w) <= D.SNAP_THRESHOLD then
+      left = screenW - w
+    end
+  end
+  if type(screenH) == "number" and screenH > 0
+      and type(h) == "number" and h > 0 then
+    if h >= screenH or screenH - top <= D.SNAP_THRESHOLD then
+      top = screenH
+    elseif top - h <= D.SNAP_THRESHOLD then
+      top = h
+    end
   end
   return left, top
 end
@@ -1670,8 +2016,8 @@ function D.NormalizeWindow(saved, defaults, enumTable,
     session = D.ValidSession(saved.session) and saved.session
       or (D.ValidSession(defaults.session) and defaults.session
         or "current"),
-    x = type(saved.x) == "number" and saved.x or defaults.x,
-    y = type(saved.y) == "number" and saved.y or defaults.y,
+    x = D.FiniteNumber(saved.x) and saved.x or defaults.x,
+    y = D.FiniteNumber(saved.y) and saved.y or defaults.y,
     w = w, h = h,
     shown = shown,
     hideOOC = saved.hideOOC == true,
@@ -1753,18 +2099,25 @@ function D.MigrateWindows(db, enumTable)
     end
     windows[index] = target
   end
-  -- Cyclic anchors drop to the saved absolute point.
-  for index = 1, count do
-    if windows[index].anchor
-      and (windows[index].anchor.to > count
-        or not D.AnchorValid(windows, index)) then
-      windows[index].anchor = nil
-    end
-  end
   for key in pairs(windows) do
     if type(key) ~= "number" or key < 1 or key > count
       or key ~= math.floor(key) then
       windows[key] = nil
+    end
+  end
+  -- Conflicting anchor claims heal: cycles/dangling drop
+  -- to the saved absolute point, duplicate seat claims
+  -- detach the later claimant (CanonicalizeWindowAnchors).
+  -- After the trim, so no claim validates against a stale
+  -- past-cap entry that is about to vanish.
+  D.CanonicalizeWindowAnchors(windows)
+  -- Overrides past the window count resurrect on a
+  -- later duplicate; trim with the windows.
+  local app = D.NormalizeAppearance(db)
+  for i in pairs(app.windows) do
+    if type(i) ~= "number" or i < 1 or i > count
+        or i ~= math.floor(i) then
+      app.windows[i] = nil
     end
   end
   db.windows = windows
@@ -1787,6 +2140,10 @@ function D.FreshDB()
   local db = {
     meterOpacity = 0,
     minimapShow = true, minimapAngle = 200,
+    showBar = true, barScale = 1, barSnap = true,
+    barLocked = false,
+    barShowIcon = true, barShowLabel = true,
+    barShowColored = true,
     roleOverride = "auto",
     includePets = false,
     locked = false,
@@ -2289,6 +2646,42 @@ function D.AppearanceFor(db, index)
   end
   return out
 end
+-- Per-window overrides follow their window (placement
+-- sweep 2026-12-30): appearance.windows is index-keyed
+-- like anchors, but remove/duplicate never shifted it
+-- -- survivors inherited a neighbour's look/bar-height
+-- (saved h re-clamped), duplicates got a stale override.
+-- Copied: RemoveWindow anchor index-shift shape.
+function D.RemoveWindowAppearance(db, index)
+  local app = D.NormalizeAppearance(db)
+  if app.windows[index] ~= nil then
+    table.remove(app.windows, index)
+    return true
+  end
+  -- Sparse overrides past the gap still shift down.
+  local moved = false
+  for i = index, D.MAX_WINDOWS do
+    if app.windows[i + 1] ~= nil then
+      app.windows[i] = app.windows[i + 1]
+      app.windows[i + 1] = nil
+      moved = true
+    end
+  end
+  return moved
+end
+function D.DuplicateWindowAppearance(db, sourceIndex,
+    newIndex)
+  local app = D.NormalizeAppearance(db)
+  local src = app.windows[sourceIndex]
+  if type(src) ~= "table" then
+    app.windows[newIndex] = nil
+    return false
+  end
+  local copy = {}
+  for k, v in pairs(src) do copy[k] = v end
+  app.windows[newIndex] = copy
+  return true
+end
 -- scope: "all" or window index. Returns true if written.
 function D.SetAppearance(db, scope, key, value)
   local valid = false
@@ -2323,6 +2716,20 @@ end
 function D.BrokerMenuModel(windows, opts)
   opts = type(opts) == "table" and opts or {}
   local out = {}
+  -- SOP section 28 (Thaxtin 2026-12-30): all three
+  -- right-click menus read the same -- minimap, bar
+  -- and Titan identical list/order, gold full-name
+  -- title first, no Settings/Open Panel entry (left
+  -- click opens the panel). Titan route passes
+  -- forTitan: Titan's AddTitle/AddControlVars supply
+  -- the title and display block there, so the model
+  -- omits both to avoid duplicates; Titan-only
+  -- center/right-side placement never enters here.
+  if not opts.forTitan then
+    out[#out + 1] = { kind = "title",
+      label = D.FULL_NAME, selected = false,
+      enabled = false }
+  end
   out[#out + 1] = { kind = "meters",
     label = "Show Meters",
     selected = opts.metersShown == true, enabled = true }
@@ -2350,6 +2757,46 @@ function D.BrokerMenuModel(windows, opts)
       label = i .. ". " .. D.ModeLabel(win.mode),
       selected = win.shown ~= false, enabled = true }
   end
+  -- Base options order (IGROW correct base, HQ
+  -- 2026-12-30): own entries first, then Show bar /
+  -- Snap to other Ideal bars / Lock bar, then the
+  -- display block. Copied: IGROW Minimap.lua
+  -- BuildMenuTable + UI.lua BarMenuEntries order
+  -- (own ticks, Show bar, Snap, Lock, separator,
+  -- face ticks, Hide), restated in this model.
+  out[#out + 1] = { kind = "showBar", label = "Show bar",
+    selected = opts.showBar ~= false, enabled = true }
+  out[#out + 1] = { kind = "barSnap", label = "Snap to other Ideal bars",
+    selected = opts.barSnap ~= false, enabled = true }
+  -- Lock bar tick (1.0.6, SOP section 28 Option B):
+  -- locked bar cannot be dragged or broken loose;
+  -- clicks and menus still work. Same mirror menu.
+  out[#out + 1] = { kind = "barLock", label = "Lock bar",
+    selected = opts.barLocked == true, enabled = true }
+  -- Titan standard display block, minimap/bar side
+  -- (Copied: IMOB Bar.lua AddBarDisplayEntries, itself
+  -- the Titan AddControlVars block minus Titan-only
+  -- placement): separator, Show Icon, Show Label Text,
+  -- Show Colored Text, Hide. On Titan AddControlVars
+  -- appends Titan's own block, so forTitan omits this.
+  if not opts.forTitan then
+    out[#out + 1] = { kind = "separator", label = "",
+      selected = false, enabled = false }
+    out[#out + 1] = { kind = "barShowIcon",
+      label = "Show Icon",
+      selected = opts.barShowIcon ~= false,
+      enabled = true }
+    out[#out + 1] = { kind = "barShowLabel",
+      label = "Show Label Text",
+      selected = opts.barShowLabel ~= false,
+      enabled = true }
+    out[#out + 1] = { kind = "barShowColored",
+      label = "Show Colored Text",
+      selected = opts.barShowColored ~= false,
+      enabled = true }
+    out[#out + 1] = { kind = "hideBar", label = "Hide",
+      selected = false, enabled = true }
+  end
   return out
 end
 
@@ -2372,5 +2819,698 @@ function D.RegisterBrokerFeed(ldb, name, attrs)
   if ok then return obj end
   return nil
 end
+
+-- Standalone role bar + snap strip (1.0.6, SOP section 28,
+-- Thaxtin 2026-12-30): height 24, width auto-grows, shows
+-- the resolved role. Bars snap end to end (LEFT/RIGHT only,
+-- flush seam) into one strip via a shared registry; no
+-- host addon, subset installs work alone.
+-- Copied: snap scoring from D.SnapSide / D.BestSnap above
+-- (Logic.lua SnapSide/BestSnap, ForeverMeter mechanism
+-- widened after Thaxtin live "finicky": edge within 24,
+-- alignment within 48, nearest side scored), restricted
+-- to LEFT/RIGHT with a flush seam (no 2px gap).
+D.BAR_H = 24
+D.BAR_SNAP_EDGE = 24
+D.BAR_SNAP_ALIGN = 48
+-- Break-loose distance (plain drag, no modifier --
+-- Thaxtin simpler ruling 2026-12-30, Alt route
+-- dropped): dragging a follower piece this far from
+-- its seat breaks it loose to rearrange; under it the
+-- strip moves as one / the piece springs back. The
+-- head (left end) is the strip handle: plain drag
+-- moves the whole strip any distance, never breaks.
+-- Tooltip teaches both gestures. Copied: Bazooka
+-- bar-vs-plugin drag split (Bar.OnDragStart moves the
+-- bar, Plugin.OnDragStart detaches the plugin,
+-- Bazooka.lua:457/1449) -- head = bar, follower =
+-- plugin, no modifier.
+D.BAR_BREAK_DIST = 40
+-- Rejoin hysteresis: a broken piece must come back
+-- well inside the break distance to rejoin. One shared
+-- threshold flickered break/rejoin/break on cursor
+-- jitter at the boundary, each flip re-laying the
+-- strip and waking every peer watcher (desk simulation
+-- 2026-12-30: 6 transitions on a 39/41 jitter path).
+D.BAR_REJOIN_DIST = 24
+D.BAR_SCALE_MIN = 0.6
+D.BAR_SCALE_MAX = 1.6
+-- Layering (SOP section 28, Thaxtin 2026-12-30, peer
+-- Titan FULLSCREEN plugins): all bars HIGH strata,
+-- frame level by strip order (head lowest, follower
+-- +1), dragged bar raises above the strip while
+-- dragging. Same-strata no-level bars hide under each
+-- other on overlap.
+D.BAR_BASE_LEVEL = 10
+D.BAR_DRAG_RAISE = 100
+
+function D.RoleBarText(role, showLabel)
+  -- Show Label Text off drops the label, exactly as
+  -- on Titan (IMOB RefreshBarText shape).
+  if showLabel == false then return D.RoleLabel(role) end
+  return D.BROKER_LABEL .. ": " .. D.RoleLabel(role)
+end
+-- Width auto-grows to content: icon 16 at x6, text at x27,
+-- 8 right padding; never narrower than the house feel.
+function D.BarWidth(textWidth, showIcon)
+  if type(textWidth) ~= "number" or textWidth ~= textWidth
+    or textWidth <= 0 then
+    return showIcon == false and 80 or 110
+  end
+  if showIcon == false then
+    return math.max(60, math.ceil(textWidth) + 14)
+  end
+  return math.max(110, math.ceil(textWidth) + 35)
+end
+function D.ClampBarScale(v)
+  if type(v) ~= "number" or v ~= v then return 1 end
+  if v < D.BAR_SCALE_MIN then return D.BAR_SCALE_MIN end
+  if v > D.BAR_SCALE_MAX then return D.BAR_SCALE_MAX end
+  return v
+end
+-- Saved bar state, normalized in place: shown default ON,
+-- scale clamped, arrangement (prev/next neighbour ids,
+-- loose flag, arranged flag) junk-proofed. barArranged
+-- false = never placed: first run pre-snaps onto the end
+-- of any strip already standing (John Proof discovery).
+function D.NormalizeBarState(db)
+  db = type(db) == "table" and db or {}
+  if type(db.showBar) ~= "boolean" then db.showBar = true end
+  -- Snap tick (Thaxtin amendment): default ON; OFF the
+  -- bar never snaps or joins the strip.
+  if type(db.barSnap) ~= "boolean" then db.barSnap = true end
+  -- Lock bar tick (SOP section 28 Option B): default
+  -- OFF; junk saved state reads unlocked everywhere
+  -- (Copied: IMOB Bar.lua:186 normalize line).
+  if type(db.barLocked) ~= "boolean" then
+    db.barLocked = false end
+  -- Display-block ticks (SOP 28 mirror): default ON.
+  if type(db.barShowIcon) ~= "boolean" then
+    db.barShowIcon = true end
+  if type(db.barShowLabel) ~= "boolean" then
+    db.barShowLabel = true end
+  if type(db.barShowColored) ~= "boolean" then
+    db.barShowColored = true end
+  db.barScale = D.ClampBarScale(db.barScale)
+  if type(db.barPrev) ~= "string" or db.barPrev == ""
+    or db.barPrev == "IDATA" then db.barPrev = nil end
+  if type(db.barNext) ~= "string" or db.barNext == ""
+    or db.barNext == "IDATA" then db.barNext = nil end
+  if db.barPrev and db.barPrev == db.barNext then
+    db.barNext = nil
+  end
+  -- Remembered slot: where the bar sat before Snap was
+  -- turned off, so turning it back on slots it home.
+  if type(db.barSlotPrev) ~= "string"
+    or db.barSlotPrev == "" or db.barSlotPrev == "IDATA" then
+    db.barSlotPrev = nil
+  end
+  if type(db.barSlotNext) ~= "string"
+    or db.barSlotNext == "" or db.barSlotNext == "IDATA" then
+    db.barSlotNext = nil
+  end
+  if db.barSlotPrev and db.barSlotPrev == db.barSlotNext then
+    db.barSlotNext = nil
+  end
+  db.barLoose = db.barLoose == true
+  db.barArranged = db.barArranged == true
+  if db.barLoose then db.barPrev, db.barNext = nil, nil end
+  local points = { TOPLEFT = true, TOP = true,
+    TOPRIGHT = true, LEFT = true, CENTER = true,
+    RIGHT = true, BOTTOMLEFT = true, BOTTOM = true,
+    BOTTOMRIGHT = true }
+  if not points[db.barPoint] or not points[db.barRelPoint]
+    or type(db.barX) ~= "number" or db.barX ~= db.barX
+    or type(db.barY) ~= "number" or db.barY ~= db.barY then
+    db.barPoint, db.barRelPoint = nil, nil
+    db.barX, db.barY = nil, nil
+  end
+  return db
+end
+
+-- Side of `other` a dropped bar rect snapped against,
+-- LEFT/RIGHT only (end to end), flush seam. Rects are
+-- { left, right, bottom, top } (frame GetRect order).
+-- Copied scoring: D.SnapSide above, sides restricted.
+function D.BarSnapSide(rect, other, edge, align)
+  edge = edge or D.BAR_SNAP_EDGE
+  align = align or D.BAR_SNAP_ALIGN
+  if type(rect) ~= "table" or type(other) ~= "table" then
+    return nil
+  end
+  for i = 1, 4 do
+    if type(rect[i]) ~= "number"
+      or type(other[i]) ~= "number" then
+      return nil
+    end
+  end
+  local crossV = math.min(math.abs(rect[3] - other[3]),
+    math.abs(rect[4] - other[4]))
+  if crossV > align then return nil end
+  -- Approach side gates the candidate: a piece coming
+  -- from the left can only seat LEFT, from the right
+  -- only RIGHT. Ungated, a piece overlapping a narrow
+  -- bar from the left scores its right edge against
+  -- the bar's right edge and seats INSIDE the strip
+  -- instead of on its left end -- left snap read hard
+  -- live while right snap worked (Thaxtin 2026-12-30).
+  local centre = (rect[1] + rect[2]) / 2
+  local otherCentre = (other[1] + other[2]) / 2
+  local candidates = {}
+  if centre >= otherCentre then
+    candidates[#candidates + 1] = { side = "RIGHT",
+      edge = math.abs(rect[1] - other[2]) }
+  end
+  if centre <= otherCentre then
+    candidates[#candidates + 1] = { side = "LEFT",
+      edge = math.abs(rect[2] - other[1]) }
+  end
+  local best, bestScore = nil, nil
+  for _, c in ipairs(candidates) do
+    if c.edge <= edge then
+      local score = c.edge + crossV
+      if bestScore == nil or score < bestScore then
+        best, bestScore = c.side, score
+      end
+    end
+  end
+  return best
+end
+-- Nearest bar snap among registry others ({ id =, rect = });
+-- returns id, side, score or nil. Copied: D.BestSnap
+-- nearest-scored shape, LEFT/RIGHT only.
+function D.BestBarSnap(rect, others)
+  local bestId, bestSide, bestScore = nil, nil, nil
+  for _, other in ipairs(others or {}) do
+    local side = D.BarSnapSide(rect, other.rect)
+    if side then
+      local o = other.rect
+      local crossV = math.min(math.abs(rect[3] - o[3]),
+        math.abs(rect[4] - o[4]))
+      local edge = side == "RIGHT"
+        and math.abs(rect[1] - o[2])
+        or math.abs(rect[2] - o[1])
+      local score = edge + crossV
+      if bestScore == nil or score < bestScore then
+        bestId, bestSide, bestScore = other.id, side, score
+      end
+    end
+  end
+  return bestId, bestSide, bestScore
+end
+
+-- Strip chain model (pure): nodes is an array of
+-- { id =, shown =, prev = id|nil, next = id|nil } in
+-- registry order. A strip is one chain; a loose bar is a
+-- chain of one. Hidden pieces keep their slot in the
+-- chain: the visible list closes the gap, and reshowing
+-- slots the piece back where it was.
+local function BarNode(nodes, id)
+  for _, n in ipairs(nodes or {}) do
+    if n.id == id then return n end
+  end
+  return nil
+end
+-- All chains, each an ordered id list (hidden included).
+-- Registry order breaks ties; cycles and dangling links
+-- can never loop or drop a bar.
+function D.BarStripChains(nodes)
+  nodes = type(nodes) == "table" and nodes or {}
+  local seen, chains = {}, {}
+  local function walk(start)
+    local chain, node = {}, start
+    while node and not seen[node.id] do
+      seen[node.id] = true
+      chain[#chain + 1] = node.id
+      node = node.next and BarNode(nodes, node.next) or nil
+    end
+    if #chain > 0 then chains[#chains + 1] = chain end
+  end
+  for _, n in ipairs(nodes) do
+    if not n.prev or not BarNode(nodes, n.prev) then
+      walk(n)
+    end
+  end
+  for _, n in ipairs(nodes) do
+    if not seen[n.id] then walk(n) end
+  end
+  return chains
+end
+-- Heal conflicting chain claims into one consistent
+-- chain per connected strip. Peer bars seat themselves
+-- by writing only their own stripAnchor (IDLE
+-- AnchorToStrip shape): two pieces can claim the same
+-- prev, a LEFT claim can contradict a prev claim, or
+-- claims can cycle. Derived naively, the extra piece
+-- orphans into its own chain -- LayoutStrip never
+-- anchors it, ChainOf calls it loose/head, and the
+-- strip falls apart on drag (Thaxtin live 2026-12-30,
+-- despite the head handle). A conflicted component is
+-- re-ordered by physical left (node.left, registry
+-- order breaking ties) -- the strip the player sees --
+-- and relinked prev/next consistently. A consistent
+-- chain is never touched, so a normal drag/rearrange
+-- cannot be re-ordered under the cursor.
+-- Copied: none -- new, peer-checked IDLE AnchorToStrip
+-- (own-anchor-only writes), ITIME Surfaces.lua and
+-- IMOB/IOPEN Bar.lua Nodes derivation (same conflict
+-- hole in every copy).
+function D.BarStripCanonicalize(nodes)
+  nodes = type(nodes) == "table" and nodes or {}
+  local byId = {}
+  for i, n in ipairs(nodes) do
+    n.index = n.index or i
+    byId[n.id] = n
+  end
+  -- Undirected adjacency from every claim, plus the
+  -- conflict census: duplicate prev/next claimants or
+  -- a prev/next pair that does not answer each other.
+  local adj, conflict = {}, {}
+  local function link(a, b)
+    if not byId[a] or not byId[b] or a == b then
+      return
+    end
+    adj[a] = adj[a] or {}
+    adj[b] = adj[b] or {}
+    adj[a][b] = true
+    adj[b][a] = true
+  end
+  local prevClaims, nextClaims = {}, {}
+  for _, n in ipairs(nodes) do
+    if n.prev and byId[n.prev] then
+      link(n.id, n.prev)
+      prevClaims[n.prev] = (prevClaims[n.prev] or 0) + 1
+      if byId[n.prev].next ~= n.id then
+        conflict[n.id] = true
+        conflict[n.prev] = true
+      end
+    end
+    if n.next and byId[n.next] then
+      link(n.id, n.next)
+      nextClaims[n.next] = (nextClaims[n.next] or 0) + 1
+      if byId[n.next].prev ~= n.id then
+        conflict[n.id] = true
+        conflict[n.next] = true
+      end
+    end
+  end
+  for id, c in pairs(prevClaims) do
+    if c > 1 then conflict[id] = true end
+  end
+  for id, c in pairs(nextClaims) do
+    if c > 1 then conflict[id] = true end
+  end
+  local seen = {}
+  for _, start in ipairs(nodes) do
+    if not seen[start.id] and adj[start.id] then
+      local comp, stack = {}, { start.id }
+      seen[start.id] = true
+      local bad = false
+      while #stack > 0 do
+        local id = table.remove(stack)
+        comp[#comp + 1] = byId[id]
+        if conflict[id] then bad = true end
+        for nb in pairs(adj[id] or {}) do
+          if not seen[nb] then
+            seen[nb] = true
+            stack[#stack + 1] = nb
+          end
+        end
+      end
+      -- A claim cycle answers itself pairwise, so no
+      -- conflict above fires; it shows as at least as
+      -- many undirected edges as pieces.
+      local edges = 0
+      for _, n in ipairs(comp) do
+        for _ in pairs(adj[n.id] or {}) do
+          edges = edges + 1
+        end
+      end
+      if edges / 2 >= #comp then bad = true end
+      if bad and #comp > 1 then
+        table.sort(comp, function(a, b)
+          local la = type(a.left) == "number"
+            and a.left or nil
+          local lb = type(b.left) == "number"
+            and b.left or nil
+          if la and lb and la ~= lb then
+            return la < lb
+          end
+          if la and not lb then return true end
+          if lb and not la then return false end
+          return (a.index or 0) < (b.index or 0)
+        end)
+        for i, n in ipairs(comp) do
+          n.prev = comp[i - 1] and comp[i - 1].id
+            or nil
+          n.next = comp[i + 1] and comp[i + 1].id
+            or nil
+        end
+      end
+    end
+  end
+  return nodes
+end
+-- Visible ids of one chain, in order: hiding a middle
+-- piece closes the gap in this list.
+function D.BarStripVisible(nodes, chain)
+  local out = {}
+  for _, id in ipairs(chain or {}) do
+    local n = BarNode(nodes, id)
+    if n and n.shown ~= false then out[#out + 1] = id end
+  end
+  return out
+end
+-- Detach a piece: its neighbours link to each other (gap
+-- closes), the piece stands loose. Returns true if the
+-- piece was in a chain.
+function D.BarStripDetach(nodes, id)
+  local node = BarNode(nodes, id)
+  if not node then return false end
+  local was = node.prev ~= nil or node.next ~= nil
+  local prev = node.prev and BarNode(nodes, node.prev)
+  local nxt = node.next and BarNode(nodes, node.next)
+  if prev then prev.next = node.next end
+  if nxt then nxt.prev = node.prev end
+  node.prev, node.next = nil, nil
+  return was
+end
+-- Insert a piece beside a target: side "RIGHT" seats it
+-- on the target's right, "LEFT" on its left, relinking
+-- the chain (rearrange / snap-on / slot-back all land
+-- here). The piece's old neighbours close their gap.
+function D.BarStripInsert(nodes, id, targetId, side)
+  if id == targetId then return false end
+  local node = BarNode(nodes, id)
+  local target = BarNode(nodes, targetId)
+  if not node or not target then return false end
+  if side ~= "LEFT" and side ~= "RIGHT" then return false end
+  D.BarStripDetach(nodes, id)
+  if side == "RIGHT" then
+    local nxt = target.next and BarNode(nodes, target.next)
+    node.prev, node.next = targetId, target.next
+    target.next = id
+    if nxt then nxt.prev = id end
+  else
+    local prev = target.prev and BarNode(nodes, target.prev)
+    node.next, node.prev = targetId, target.prev
+    target.prev = id
+    if prev then prev.next = id end
+  end
+  return true
+end
+-- Insert a whole chain beside a target (combo attach,
+-- Thaxtin live 2026-12-30: IDATA+IGOLD pair would not
+-- attach to the main strip -- plain drag of an in-strip
+-- piece never evaluated a drop seat, and inserting the
+-- grabbed piece alone would tear the pair's order).
+-- Side "LEFT" seats the chain before the target,
+-- "RIGHT" after it; both chains keep their internal
+-- order. The chain must be a whole chain (head prev
+-- and tail next nil in the model); a target inside the
+-- chain or junk shapes refuse.
+-- Copied: BarStripInsert relink shape above, widened
+-- from one piece to the chain ends.
+function D.BarStripInsertChain(nodes, chain, targetId,
+    side)
+  if type(chain) ~= "table" or #chain == 0 then
+    return false
+  end
+  if side ~= "LEFT" and side ~= "RIGHT" then
+    return false
+  end
+  local target = BarNode(nodes, targetId)
+  if not target then return false end
+  local head = BarNode(nodes, chain[1])
+  local tail = BarNode(nodes, chain[#chain])
+  if not head or not tail then return false end
+  for _, id in ipairs(chain) do
+    if id == targetId or not BarNode(nodes, id) then
+      return false
+    end
+  end
+  if head.prev ~= nil or tail.next ~= nil then
+    return false
+  end
+  if side == "LEFT" then
+    local prev = target.prev
+      and BarNode(nodes, target.prev)
+    head.prev = target.prev
+    if prev then prev.next = chain[1] end
+    tail.next = targetId
+    target.prev = chain[#chain]
+  else
+    local nxt = target.next
+      and BarNode(nodes, target.next)
+    tail.next = target.next
+    if nxt then nxt.prev = chain[#chain] end
+    head.prev = targetId
+    target.next = chain[1]
+  end
+  return true
+end
+-- Pre-snap: a new bar seats on the end of the strip --
+-- right of the last piece of the longest chain standing
+-- (registry order alone when every bar is loose). A bar
+-- alone in the registry stays loose at its default spot.
+function D.BarStripAppendEnd(nodes, id)
+  local node = BarNode(nodes, id)
+  if not node or #(nodes or {}) < 2 then return false end
+  local best = nil
+  for _, chain in ipairs(D.BarStripChains(nodes)) do
+    local hasSelf = false
+    for _, cid in ipairs(chain) do
+      if cid == id then hasSelf = true end
+    end
+    if not hasSelf
+      and (not best or #chain > #best) then
+      best = chain
+    end
+  end
+  if not best then return false end
+  return D.BarStripInsert(nodes, id, best[#best], "RIGHT")
+end
+-- Drag state machine (no modifier): plain drag on
+-- the head (left end) moves the strip as one any
+-- distance; plain drag on a follower under the break
+-- distance moves the strip, past it breaks the piece
+-- loose to rearrange (dragged back under the rejoin
+-- distance it rejoins its slot -- springs back); the
+-- drop seats it in the slot chosen, or loose. Loose
+-- bar moves alone. Thaxtin simpler ruling 2026-12-30
+-- replaced the Alt detach route; tooltip names the
+-- head handle so the middle-piece break reads as
+-- rearrange, not a broken strip drag.
+-- Copied: Bazooka Bar.OnDragStart (bar moves whole)
+-- vs Plugin.OnDragStart detachPlugin (plugin detaches
+-- to rearrange), Bazooka.lua:457/1449/924.
+function D.BarDragDecision(distance, broke, inStrip,
+    isHead)
+  if not inStrip then return "loose" end
+  if isHead then return "strip" end
+  if type(distance) ~= "number" or distance ~= distance then
+    return broke and "break" or "strip"
+  end
+  if broke then
+    return distance <= D.BAR_REJOIN_DIST
+      and "rejoin" or "break"
+  end
+  if distance <= D.BAR_BREAK_DIST then
+    return "strip"
+  end
+  return "break"
+end
+-- Elected owner (SOP section 28 Option B, Thaxtin
+-- 2026-12-30): peer host model without a host addon --
+-- Bazooka/Titan have one host frame owning the ordered
+-- plugin list and every layout write; here the FIRST
+-- bar to register is elected owner and is the sole
+-- layout writer, every other bar only registers its
+-- entry and requests layout. Election is registry
+-- order (load order): deterministic, no negotiation,
+-- no heartbeat. Takeover: if the owner entry leaves
+-- the registry (addon disabled/removed, frame gone),
+-- the next entry in order is owner from that moment;
+-- its watcher sees the owner id change and lays out.
+-- A hidden owner still owns: management runs on a
+-- dedicated frame, never the bar frame itself (a
+-- hidden frame's OnUpdate stops). Pure: entries are
+-- plain tables, junk in -> nil out.
+function D.BarStripOwnerId(entries)
+  if type(entries) ~= "table" then return nil end
+  local first = entries[1]
+  if type(first) ~= "table" then return nil end
+  if type(first.id) ~= "string" or first.id == "" then
+    return nil
+  end
+  return first.id
+end
+function D.BarIsStripOwner(entries, id)
+  return id ~= nil and D.BarStripOwnerId(entries) == id
+end
+-- Drop seat by nearest slot edge (Bazooka Plugin
+-- getDropPlace shape, research igrow-full-peer-sweep
+-- Bazooka.lua:1665: nearest of each piece's left/right
+-- edge-centres to the drop centre decides the slot).
+-- Edge-distance scoring alone (BestBarSnap) misses a
+-- wide piece dropped overlapping narrow pieces -- both
+-- its edges land past the catch -- so rearrange drops
+-- read finicky. Gate stays ours: vertical alignment
+-- within BAR_SNAP_ALIGN and the rect overlapping or
+-- within BAR_SNAP_EDGE horizontally, so a far drop
+-- never teleports into the strip.
+function D.BarStripDropSeat(rect, others)
+  if type(rect) ~= "table" then return nil end
+  for i = 1, 4 do
+    if type(rect[i]) ~= "number" then return nil end
+  end
+  local cx = (rect[1] + rect[2]) / 2
+  local cy = (rect[3] + rect[4]) / 2
+  local bestId, bestSide, bestDist = nil, nil, nil
+  for _, other in ipairs(others or {}) do
+    local o = other.rect
+    if type(o) == "table" and type(o[1]) == "number" then
+      local crossV = math.min(math.abs(rect[3] - o[3]),
+        math.abs(rect[4] - o[4]))
+      local nearX = rect[1] <= o[2] + D.BAR_SNAP_EDGE
+        and rect[2] >= o[1] - D.BAR_SNAP_EDGE
+      if crossV <= D.BAR_SNAP_ALIGN and nearX then
+        local midY = (o[3] + o[4]) / 2
+        local ld = (cx - o[1]) ^ 2 + (cy - midY) ^ 2
+        local rd = (cx - o[2]) ^ 2 + (cy - midY) ^ 2
+        local side, dist = "LEFT", ld
+        if rd < ld then side, dist = "RIGHT", rd end
+        if bestDist == nil or dist < bestDist then
+          bestId, bestSide, bestDist =
+            other.id, side, dist
+        end
+      end
+    end
+  end
+  return bestId, bestSide
+end
+-- Watcher seat gate: seat ourselves only when the
+-- neighbour we remember has newly registered (load
+-- order), on first run, or when forced (Snap tick on,
+-- init, reset). A deliberate detach -- ours or a
+-- peer's -- leaves the neighbour standing and known;
+-- reseating then is the strip reforming under the
+-- player's hand, and every desk copy doing it is the
+-- mechanism war that tore the strip live. Titan/
+-- Bazooka never reseat: one host owns the bar and a
+-- detached plugin stays detached until dropped back.
+function D.BarSeatGate(wantPrev, wantNext, known,
+    present, force)
+  if force then return true end
+  known = type(known) == "table" and known or {}
+  present = type(present) == "table" and present or {}
+  if wantPrev or wantNext then
+    local w = wantPrev or wantNext
+    return present[w] == true and not known[w]
+  end
+  for id in pairs(present) do
+    if not known[id] then return true end
+  end
+  return false
+end
+-- Pending saved claim: a remembered neighbour that
+-- cannot seat yet -- absent from the registry (addon
+-- off / not yet registered) or standing with its Snap
+-- tick off. A passive save (peer SaveAll on its drop,
+-- scale slider, append-end SaveChain) while the claim
+-- is pending must preserve it: SaveOwn reading live
+-- links alone saw loose, wiped prev/next/slot and
+-- saved the stale PlaceOwn spot, so the strip place
+-- was lost for good when the neighbour returned
+-- (placement audit 2026-12-30, reload orders simulated
+-- head/follower/loose x neighbour early/late/absent).
+-- Deliberate loose drops clear the claim explicitly in
+-- DragStop, so preservation never resurrects a piece
+-- the player placed loose on purpose.
+-- Copied: none -- new, peer-checked IMOB/IGOLD SaveOwn
+-- (follower point fixed there; claim wipe still in
+-- every copy: IDATA/ITIME/IOPEN/IGROW/IMOB/IGOLD).
+function D.BarPendingClaim(wantPrev, wantNext, present,
+    snapOn)
+  present = type(present) == "table" and present or {}
+  snapOn = type(snapOn) == "table" and snapOn or {}
+  local function pending(want)
+    if type(want) ~= "string" or want == "" then
+      return nil
+    end
+    if not present[want] or snapOn[want] == false then
+      return want
+    end
+    return nil
+  end
+  return pending(wantPrev), pending(wantNext)
+end
+-- Physical point save decision: loose/head saves its
+-- UIParent spot; a follower anchored to its prev by
+-- layout saves its physical spot too (IMOB Bar.lua
+-- SaveOwn / IGOLD identical: arrangement alone reseats
+-- only while the neighbour stands -- peer off/late on
+-- reload dropped the follower at its stale pre-strip
+-- point). A pending claim standing at the stale
+-- PlaceOwn spot (UIParent anchor, not yet seated)
+-- saves nothing: overwriting the follower's physical
+-- point with the stale spot is the placement loss.
+function D.BarSavePointDecision(loose, ownPrev,
+    relIsPeer, pending)
+  if relIsPeer then return true end
+  if pending then return false end
+  return loose == true or ownPrev == nil
+end
+-- Watcher gate with snap flips: known ids stay known
+-- (deliberate detach never reseats), except a
+-- neighbour whose Snap tick flipped off -> on since
+-- the last tick -- its return is a new registration
+-- for seat purposes, or a pending claim behind a
+-- snap-off neighbour never seats when it comes back.
+-- Returns a fresh known set; peer seat callbacks read
+-- it as the plain known set (protocol-compatible).
+function D.BarWatcherGate(known, wasSnap, nowSnap)
+  known = type(known) == "table" and known or {}
+  wasSnap = type(wasSnap) == "table" and wasSnap or {}
+  nowSnap = type(nowSnap) == "table" and nowSnap or {}
+  local gate = {}
+  for id in pairs(known) do gate[id] = true end
+  for id, on in pairs(nowSnap) do
+    if on and wasSnap[id] == false then
+      gate[id] = nil
+    end
+  end
+  return gate
+end
+-- Saved head/loose point: only a UIParent-relative
+-- anchor may be stored raw. A head anchored to a peer
+-- (LEFT to prev RIGHT, 0/0 -- layout inherit or a
+-- relinked head) stored raw replays against UIParent
+-- on reload and the bar jumps to the screen edge,
+-- tearing the strip (desk simulation 2026-12-30).
+-- Peer-anchored heads save their physical spot as
+-- TOPLEFT against UIParent BOTTOMLEFT instead.
+-- Copied: none -- new, peer-checked Bazooka
+-- detachPlugin (host owns list + neighbours atomically;
+-- our per-addon claims need the same atomic save).
+function D.BarSavedPoint(point, relIsUIParent, relPoint,
+    x, y, left, top, scale)
+  if relIsUIParent and type(point) == "string"
+    and type(relPoint) == "string"
+    and type(x) == "number" and x == x
+    and type(y) == "number" and y == y then
+    return point, relPoint, x, y
+  end
+  if type(left) == "number" and left == left
+    and type(top) == "number" and top == top then
+    if type(scale) ~= "number" or scale <= 0 then
+      scale = 1
+    end
+    return "TOPLEFT", "BOTTOMLEFT",
+      left / scale, top / scale
+  end
+  return nil
+end
+
 
 D.BuildDamageRows = D.BuildMeterRows -- 0.1.1 name, kept
