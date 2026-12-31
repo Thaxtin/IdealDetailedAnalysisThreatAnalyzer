@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.6-T"
+D.VERSION = "1.0.6"
 -- Copied: IsTestBuild from IdealReminderSystem/Core.lua:243
 -- (SOP section 27); publish drops the -T and the marker
 -- code with it.
@@ -1283,7 +1283,7 @@ end
 -- anchor seats flush. Beyond either bound = no snap, so
 -- dragging apart still detaches. Rects are
 -- { left, right, top, bottom }.
--- Bar-strip lessons folded back (1.0.6-T): approach centre
+-- Bar-strip lessons folded back (1.0.6): approach centre
 -- gates the candidate side (an overlapping drop from the left
 -- must not score the far RIGHT seat and land inside the pile),
 -- the nearer flush cross edge is the seat alignment (a
@@ -1811,7 +1811,7 @@ function D.ClampRectToScreen(left, top, w, h, screenW, screenH)
   return left, top
 end
 
--- Main panel seat (1.0.6-T, bar arrangement lesson): the
+-- Main panel seat (1.0.6, bar arrangement lesson): the
 -- panel's saved point is one canonical TOPLEFT point,
 -- junk-proofed on load; a drop within the snap catch of a
 -- screen edge seats flush to that edge, everything else
