@@ -42,7 +42,7 @@ end
 
 -- What's New (SOP section 11): newest first.
 local WHATS_NEW = {
-  { "1.0.6", "New: IDATA has its own bar showing your "
+  { "1.0.7", "New: IDATA has its own bar showing your "
     .. "resolved role - Tank, Healer or DPS, exactly what "
     .. "the auto-switch decided. It snaps end to end with "
     .. "the other Ideal bars into one strip you arrange: "
@@ -143,7 +143,7 @@ local function HouseButton(parent, label, w, h)
   return btn
 end
 
--- Canonical panel seat (1.0.6-T, bar arrangement lesson):
+-- Canonical panel seat (1.0.7-T, bar arrangement lesson):
 -- one TOPLEFT point against UIParent, clamped on screen,
 -- flush to a screen edge inside the snap catch. Named
 -- frames otherwise get client layout-local restore that
@@ -791,7 +791,7 @@ local function BuildPanel()
     D.SetLocked(self:GetChecked() and true or false)
   end)
   -- Show bar + Snap to other Ideal bars ticks and
-  -- Bar scale (1.0.6, SOP section 28): panel faces of
+  -- Bar scale (1.0.7, SOP section 28): panel faces of
   -- the mirror-menu ticks,
   -- one write path each (SetShowBar/SetBarSnap in Core,
   -- SetBarScale in Bar). Scale sizes the whole strip

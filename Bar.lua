@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- standalone role bar (1.0.6, SOP section 28, Thaxtin
+-- standalone role bar (1.0.7, SOP section 28, Thaxtin
 -- 2026-12-30): height 24, width auto-grows, shows the
 -- resolved role (what the auto-switch decided). Left
 -- click panel, right click the same Options menu as

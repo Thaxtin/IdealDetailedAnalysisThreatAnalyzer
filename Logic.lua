@@ -5,7 +5,7 @@
 
 IDATA = IDATA or {}
 local D = IDATA
-D.VERSION = "1.0.6"
+D.VERSION = "1.0.7"
 -- Copied: IsTestBuild from IdealReminderSystem/Core.lua:243
 -- (SOP section 27); publish drops the -T and the marker
 -- code with it.
@@ -1283,7 +1283,7 @@ end
 -- anchor seats flush. Beyond either bound = no snap, so
 -- dragging apart still detaches. Rects are
 -- { left, right, top, bottom }.
--- Bar-strip lessons folded back (1.0.6): approach centre
+-- Bar-strip lessons folded back (1.0.7): approach centre
 -- gates the candidate side (an overlapping drop from the left
 -- must not score the far RIGHT seat and land inside the pile),
 -- the nearer flush cross edge is the seat alignment (a
@@ -1811,7 +1811,7 @@ function D.ClampRectToScreen(left, top, w, h, screenW, screenH)
   return left, top
 end
 
--- Main panel seat (1.0.6, bar arrangement lesson): the
+-- Main panel seat (1.0.7, bar arrangement lesson): the
 -- panel's saved point is one canonical TOPLEFT point,
 -- junk-proofed on load; a drop within the snap catch of a
 -- screen edge seats flush to that edge, everything else
@@ -2768,7 +2768,7 @@ function D.BrokerMenuModel(windows, opts)
     selected = opts.showBar ~= false, enabled = true }
   out[#out + 1] = { kind = "barSnap", label = "Snap to other Ideal bars",
     selected = opts.barSnap ~= false, enabled = true }
-  -- Lock bar tick (1.0.6, SOP section 28 Option B):
+  -- Lock bar tick (1.0.7, SOP section 28 Option B):
   -- locked bar cannot be dragged or broken loose;
   -- clicks and menus still work. Same mirror menu.
   out[#out + 1] = { kind = "barLock", label = "Lock bar",
@@ -2820,7 +2820,7 @@ function D.RegisterBrokerFeed(ldb, name, attrs)
   return nil
 end
 
--- Standalone role bar + snap strip (1.0.6, SOP section 28,
+-- Standalone role bar + snap strip (1.0.7, SOP section 28,
 -- Thaxtin 2026-12-30): height 24, width auto-grows, shows
 -- the resolved role. Bars snap end to end (LEFT/RIGHT only,
 -- flush seam) into one strip via a shared registry; no
