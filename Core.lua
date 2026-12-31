@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.6-T.
+-- Build 1.0.7-T.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 
 local D = IDATA
@@ -321,7 +321,7 @@ function D.SetRoleOverride(role)
   if D.RefreshBroker then D.RefreshBroker() end
   if D.RefreshBar then D.RefreshBar() end
 end
--- Show bar / Snap to other Ideal bars ticks (1.0.6,
+-- Show bar / Snap to other Ideal bars ticks (1.0.7,
 -- SOP section 28): one write path for panel, minimap/Titan/bar menus and
 -- /idata bar, so every surface mirrors.
 -- Copied: FlipBarShow one-write shape from IDLE

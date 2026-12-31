@@ -2,7 +2,7 @@
 ## Title: Ideal Detailed Analysis & Threat Analyzer (IDATA)
 ## Notes: Details! We don't need no stinking details!
 ## Author: Thaxtin
-## Version: 1.0.6
+## Version: 1.0.7
 ## IconTexture: Interface\AddOns\IdealDetailedAnalysisThreatAnalyzer\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealDetailedAnalysisThreatAnalyzerDB
