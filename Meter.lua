@@ -1215,7 +1215,7 @@ end
 -- Hide ticks or manual shown state. The override lasts
 -- until combat/group state changes or Show Meters toggles.
 function D.ShowAllWindows()
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   -- Idempotent, never a toggle: every click re-arms the
   -- override. Baseline first, so a stale last-known state
   -- cannot clear it inside this same Apply (the 03:27
@@ -1223,8 +1223,13 @@ function D.ShowAllWindows()
   lastVisibilityCombat, lastVisibilityGroup =
     ReadVisibilityState()
   showAllOverride = true
-  PositionWindows()
+  -- Visibility first, then chain clamp (panel audit):
+  -- positioning while still hidden excluded followers
+  -- from the chain bbox, and the clamp loop below
+  -- detached a follower a whole-chain shift would
+  -- have saved.
   D.ApplyWindowVisibility()
+  PositionWindows()
   -- Recovery means visible: clamp every shown window back
   -- on screen in case a grab/snap left it off an edge.
   local sw, sh = ScreenSize()
@@ -1240,7 +1245,12 @@ function D.ShowAllWindows()
           win.frame:SetPoint("TOPLEFT", UIParent,
             "BOTTOMLEFT", cx, cy)
           local st = RefreshState(win)
-          if not st.anchor then st.x, st.y = cx, cy end
+          -- Canonical state matches the frame: a clamp
+          -- that tore a follower off its seat detaches
+          -- it, or the next PositionWindows would snap
+          -- it back off screen (bar conflict lesson).
+          st.anchor = nil
+          st.x, st.y = cx, cy
         end
       end
     end
@@ -1256,9 +1266,10 @@ end
 -- saved shown/hide state untouched. Off: live data and
 -- normal visibility return at once.
 function D.SetTestDisplay(on)
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   testDisplay = on and true or false
   D.ApplyWindowVisibility()
+  if testDisplay then PositionWindows() end
   dirty = true
   RenderAll()
   if D.RefreshPanel then D.RefreshPanel() end
@@ -1273,6 +1284,10 @@ function D.SetMeterWindowShown(index, shown)
   local state = RefreshState(win)
   state.shown = shown and true or false
   D.ApplyWindowVisibility()
+  -- Unhide re-seats/clamps (panel audit): a window
+  -- hidden during a resolution shrink reappeared
+  -- off screen.
+  if state.shown then PositionWindows() end
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
 end
@@ -1287,7 +1302,7 @@ end
 
 -- /idata meter + minimap: toggle all together.
 function D.ToggleMeter()
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   showAllOverride = false -- Show Meters ends the override
   local shown = D.NextBothShown(D.DB().windows)
   for i = 1, #windows do D.SetMeterWindowShown(i, shown) end
@@ -1306,7 +1321,7 @@ end
 -- seat is free. Every window's live rect counts, shown or
 -- auto-hidden, so Show All never reveals an overlap.
 function D.DuplicateMeterWindow(index)
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   local src = windows[index]
   if not src then return false end
   local state = RefreshState(src)
@@ -1338,6 +1353,7 @@ function D.DuplicateMeterWindow(index)
         copy.h or D.METER_DEFAULT_H, sw, sh)
     end
   end
+  D.DuplicateWindowAppearance(D.DB(), index, newIndex)
   windows[newIndex] = BuildWindow(newIndex)
   PositionWindows()
   D.ApplyWindowVisibility()
@@ -1351,7 +1367,7 @@ end
 -- instead, recoverable from Settings/minimap. Anchors to a
 -- removed window detach in Logic; survivors reindex.
 function D.RemoveMeterWindow(index)
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   local win = windows[index]
   if not win then return false end
   if #windows <= 1 then
@@ -1359,9 +1375,14 @@ function D.RemoveMeterWindow(index)
     return true
   end
   if modeMenu and menuOwner == win then HideModeMenu() end
+  -- Follower physical points first: detaching anchors
+  -- to the removed window must land where they stand,
+  -- not the stale pre-snap point.
+  MaterializePoints()
   if not D.RemoveWindow(D.DB().windows, index) then
     return false
   end
+  D.RemoveWindowAppearance(D.DB(), index)
   win.frame:Hide()
   table.remove(windows, index)
   for i, w in ipairs(windows) do
@@ -1379,7 +1400,7 @@ end
 -- takes this width/height; positions stay, snapped
 -- followers reflow flush via their frame anchors.
 function D.SizeAllMeterWindows(index)
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   local src = windows[index]
   if not src then return false end
   local state = RefreshState(src)
@@ -1394,6 +1415,9 @@ function D.SizeAllMeterWindows(index)
     Layout(win)
     ApplyAppearance(win)
   end
+  -- Equal widths can manufacture an overlap pile
+  -- (BOTTOM/LEFT vs BOTTOM/RIGHT); heal before seat.
+  D.CanonicalizeWindowAnchors(D.DB().windows)
   PositionWindows()
   dirty = true
   RenderAll()
@@ -1417,7 +1441,7 @@ local function ApplyDefaultSizes()
   RenderAll()
 end
 function D.DefaultMeterWindowSize(index)
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   if not windows[index] then return false end
   if not D.ResetWindowToDefaultSize(D.DB(), index) then
     return false
@@ -1426,7 +1450,7 @@ function D.DefaultMeterWindowSize(index)
   return true
 end
 function D.DefaultAllMeterWindowSizes()
-  if not windows[1] then D.InitMeter() end
+  D.InitMeter()
   if D.ResetAllWindowsToDefaultSize(D.DB()) == 0 then
     return false
   end
@@ -1684,12 +1708,14 @@ end
 -- anchor window when valid, else its absolute point, else
 -- the default cascading anchor.
 local function PositionWindow(win)
+  if win.dragging then return end
   local state = RefreshState(win)
   local other = state.anchor and windows[state.anchor.to]
   win.frame:ClearAllPoints()
   if state.anchor and other
     and D.AnchorValid(D.DB().windows, win.index) then
-    local a = D.SnapAnchorPoint(state.anchor.side)
+    local a = D.SnapAnchorPoint(state.anchor.side,
+      state.anchor.align)
     win.frame:SetPoint(a[1], other.frame, a[2], a[3], a[4])
   elseif state.x and state.y then
     win.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
@@ -1700,8 +1726,127 @@ local function PositionWindow(win)
       40 + step * 24, -40 - step * 24)
   end
 end
+-- Placement final word for windows (copied IMOB
+-- Bar.lua PLAYER_LOGOUT SaveOwn shape): a snapped
+-- follower's saved x/y was its pre-snap drop point;
+-- parent drags/resizes reflow it physically with no
+-- point update, so anchor death (parent deleted,
+-- canonicalize detach) teleported it to the stale
+-- spot. Materialize every window's physical point;
+-- the anchor still wins in PositionWindow, so this
+-- is pure fallback truth.
+local function MaterializePoints()
+  for _, win in ipairs(windows) do
+    local x, y = win.frame:GetLeft(), win.frame:GetTop()
+    -- 0,0 is never a real top-left seat (top edge at
+    -- the screen bottom): unshown-frame bogus geometry
+    -- must not become the fallback point.
+    if D.FiniteNumber(x) and D.FiniteNumber(y)
+        and not (x == 0 and y == 0) then
+      local st = RefreshState(win)
+      st.x, st.y = x, y
+    end
+  end
+end
+D.MaterializeMeterPoints = MaterializePoints
+-- Restore clamp (placement sweep 2026-12-30): saved
+-- points seated verbatim, so a resolution/UI-scale
+-- change stranded windows/chains off screen (panel
+-- clamped on build, meters never did). A connected
+-- chain that fits shifts whole by the overflow delta
+-- (snap preserved, root point saved); a chain that
+-- cannot fit clamps its root and detaches off-screen
+-- followers to their clamped physical point (Show All
+-- clamp-and-detach shape). Shown windows only: a
+-- hidden follower hanging off must not drag the
+-- visible strip.
+local clampingChains = false
+local function ClampChainsToScreen()
+  if clampingChains then return end
+  local sw, sh = ScreenSize()
+  if not D.FiniteNumber(sw) or not D.FiniteNumber(sh)
+      or sw <= 0 or sh <= 0 then
+    return
+  end
+  clampingChains = true
+  local done = {}
+  for _, win in ipairs(windows) do
+    if not done[win.index] then
+      local members = D.ConnectedWindows(
+        D.DB().windows, win.index)
+      local left, right, top, bottom
+      for _, i in ipairs(members) do
+        done[i] = true
+        local m = windows[i]
+        if m and m.frame:IsShown() then
+          local l, r = m.frame:GetLeft(), m.frame:GetRight()
+          local t, b = m.frame:GetTop(), m.frame:GetBottom()
+          if D.FiniteNumber(l) and D.FiniteNumber(r)
+              and D.FiniteNumber(t) and D.FiniteNumber(b) then
+            left = left and math.min(left, l) or l
+            right = right and math.max(right, r) or r
+            top = top and math.max(top, t) or t
+            bottom = bottom and math.min(bottom, b) or b
+          end
+        end
+      end
+      if left then
+        local dx, dy = 0, 0
+        if left < 0 then dx = -left end
+        if right + dx > sw then dx = sw - right end
+        if bottom < 0 then dy = -bottom end
+        if top + dy > sh then dy = sh - top end
+        if (dx ~= 0 or dy ~= 0)
+            and right - left <= sw
+            and top - bottom <= sh then
+          -- Shift the chain root (no valid anchor);
+          -- followers ride their frame anchors.
+          for _, i in ipairs(members) do
+            local st = D.DB().windows[i]
+            if st and not (st.anchor
+                and D.AnchorValid(D.DB().windows, i)) then
+              local m = windows[i]
+              local x, y = m.frame:GetLeft(),
+                m.frame:GetTop()
+              if D.FiniteNumber(x) and D.FiniteNumber(y) then
+                local fresh = RefreshState(m)
+                fresh.x, fresh.y = x + dx, y + dy
+              end
+              break
+            end
+          end
+          for _, i in ipairs(members) do
+            if windows[i] then PositionWindow(windows[i]) end
+          end
+        elseif dx ~= 0 or dy ~= 0 then
+          for _, i in ipairs(members) do
+            local m = windows[i]
+            if m and m.frame:IsShown() then
+              local x, y = m.frame:GetLeft(),
+                m.frame:GetTop()
+              if D.FiniteNumber(x) and D.FiniteNumber(y) then
+                local cx, cy = D.ClampRectToScreen(x, y,
+                  m.frame:GetWidth(), m.frame:GetHeight(),
+                  sw, sh)
+                if cx ~= x or cy ~= y then
+                  local st = RefreshState(m)
+                  st.anchor = nil
+                  st.x, st.y = cx, cy
+                  PositionWindow(m)
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  MaterializePoints()
+  clampingChains = false
+end
 PositionWindows = function()
   for _, win in ipairs(windows) do PositionWindow(win) end
+  ClampChainsToScreen()
 end
 
 -- Save a window's absolute point through the fresh DB table
@@ -1718,19 +1863,28 @@ local function TrySnap(win)
   local f = win.frame
   local rect = { f:GetLeft(), f:GetRight(),
     f:GetTop(), f:GetBottom() }
-  local others = {}
+  local others, blockers = {}, {}
   for _, other in ipairs(windows) do
-    if other ~= win and other.frame:IsShown() then
+    if other ~= win then
       local o = other.frame
-      others[#others + 1] = { index = other.index,
+      local entry = { index = other.index,
         rect = { o:GetLeft(), o:GetRight(),
           o:GetTop(), o:GetBottom() } }
+      -- Hidden panels cannot be snapped to, but their
+      -- seat still counts as occupied (Show All must
+      -- never reveal a pile).
+      blockers[#blockers + 1] = entry
+      if other.frame:IsShown() then
+        others[#others + 1] = entry
+      end
     end
   end
-  local to, side = D.BestSnap(rect, others)
+  local sw, sh = ScreenSize()
+  local to, side, align = D.BestSnap(rect, others,
+    blockers, sw, sh)
   if not to then return false end
   local fresh = RefreshState(win)
-  fresh.anchor = { to = to, side = side }
+  fresh.anchor = { to = to, side = side, align = align }
   if not D.AnchorValid(D.DB().windows, win.index) then
     fresh.anchor = nil
     return false
@@ -1794,7 +1948,17 @@ BuildWindow = function(index)
   -- removal shifting indices never orphans a handler
   local function OnHeaderDragStart()
     if D.DB().locked then return end
-    if win and D.DragDetach(RefreshState(win)) then
+    if win then win.dragging = true end
+    -- Dragged panel rides above its neighbours (bar
+    -- layering lesson: same-level panels hide under
+    -- each other on overlap).
+    if frame.Raise then frame:Raise() end
+    -- Deferred detach (placement sweep): re-seat the
+    -- frame absolute for StartMoving but keep the saved
+    -- anchor until drop -- a drag interrupted by
+    -- auto-hide/logout/lock-toggle used to lose the
+    -- seat before the drop was known.
+    if win and RefreshState(win).anchor then
       local x, y = frame:GetLeft(), frame:GetTop()
       if x and y then
         frame:ClearAllPoints()
@@ -1804,15 +1968,23 @@ BuildWindow = function(index)
     frame:StartMoving()
   end
   local function OnHeaderDragStop()
+    if win then win.dragging = false end
     frame:StopMovingOrSizing()
     -- Locked grab is a no-op end to end: drag start never
     -- moved it, so drag stop must not save/snap/reposition
     -- either (03:27 live: grabbing while locked made the
     -- stack disappear).
-    if D.DB().locked then return end
+    if D.DB().locked then
+      PositionWindows() -- restore the seat, save nothing
+      return
+    end
     if frame.SetUserPlaced then frame:SetUserPlaced(false) end
     if not win then return end
     local x, y = frame:GetLeft(), frame:GetTop()
+    if not x or not y then
+      PositionWindows()
+      return
+    end
     if x and y then
       local sw, sh = ScreenSize()
       x, y = D.ClampRectToScreen(x, y,
@@ -1857,19 +2029,15 @@ BuildWindow = function(index)
   local headerHi = header:CreateTexture(nil, "HIGHLIGHT")
   headerHi:SetAllPoints(header)
   headerHi:SetColorTexture(1, 0.85, 0.4, 0.12)
-  header:SetScript("OnEnter", function(self)
-    if GameTooltip then
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("Drag to move")
-      GameTooltip:AddLine(
-        "Menu picks the mode and session, or duplicates "
-        .. "this window. Drag against another window to "
-        .. "snap them together.", 0.9, 0.9, 0.9)
-      GameTooltip:Show()
-    end
-  end)
-  header:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
+  D.HoverTooltip(header, "ANCHOR_TOP", function(tooltip)
+    -- Exact SOP drag hint (sections 19/28), same words
+    -- as minimap/bar; purpose line stays IDATA's own.
+    tooltip:SetText("Left click and hold: drag")
+    tooltip:AddLine(
+      "Moves this window. Menu picks the mode and "
+      .. "session, or duplicates this window. Drag "
+      .. "against another window to snap them together.",
+      0.9, 0.9, 0.9)
   end)
   -- Menu button is the sole window-menu entry (0.4.36,
   -- Thaxtin 04:24 EST): no right-click duplicate on the
@@ -1908,19 +2076,13 @@ BuildWindow = function(index)
   win.resetBtn:SetScript("OnClick", function()
     D.ResetMeterData()
   end)
-  win.resetBtn:SetScript("OnEnter", function(self)
-    if GameTooltip then
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText("Reset meter data")
-      GameTooltip:AddLine(
+  D.HoverTooltip(win.resetBtn, "ANCHOR_TOP",
+    function(tooltip)
+      tooltip:SetText("Reset meter data")
+      tooltip:AddLine(
         "Clears current and overall, every window.",
         0.9, 0.9, 0.9)
-      GameTooltip:Show()
-    end
-  end)
-  win.resetBtn:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
-  end)
+    end)
   win.menuBtn = HeaderButton("Menu", D.METER_MENU_W)
   win.menuBtn:SetPoint("RIGHT", win.resetBtn, "LEFT", -2, 0)
   win.menuBtn:SetScript("OnClick", function()
@@ -1951,16 +2113,11 @@ BuildWindow = function(index)
   grip:SetHighlightTexture(
     "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
   grip:RegisterForDrag("LeftButton")
-  grip:SetScript("OnEnter", function(self)
-    if GameTooltip then
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText(
-        "Drag to resize (connected windows follow)")
-      GameTooltip:Show()
-    end
-  end)
-  grip:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
+  D.HoverTooltip(grip, "ANCHOR_TOP", function(tooltip)
+    tooltip:SetText("Left click and hold: drag")
+    tooltip:AddLine(
+      "Resizes this window; connected windows follow.",
+      0.9, 0.9, 0.9)
   end)
   -- Manual cursor-follow sizing (peer plumbing): StartSizing
   -- fires no OnMouseUp on this client, so the old
@@ -1993,7 +2150,6 @@ BuildWindow = function(index)
         Layout(member)
       end
     end
-    state.w, state.h = nw, nh
     dirty = true
   end
   local function FollowCursor()
@@ -2010,6 +2166,7 @@ BuildWindow = function(index)
   end
   grip:SetScript("OnDragStart", function()
     if D.DB().locked then return end
+    if frame.Raise then frame:Raise() end
     local left, top = frame:GetLeft(), frame:GetTop()
     if not left or not top then return end
     sizing = true
@@ -2030,9 +2187,31 @@ BuildWindow = function(index)
     -- snapped follower re-seats against its parent; a resized
     -- parent carries its follower with it). Whole chain
     -- reflows flush at the new shared width/height.
+    -- Equalized widths can pile BOTTOM/LEFT against
+    -- BOTTOM/RIGHT; heal overlaps before seating.
+    D.CanonicalizeWindowAnchors(D.DB().windows)
     PositionWindows()
     dirty = true
     RenderAll()
+  end)
+  -- Hide mid-resize (auto-hide transition): end the
+  -- sizing state and re-seat the anchor, or the frame
+  -- stayed pinned absolute with sizing stuck on.
+  frame:SetScript("OnHide", function()
+    -- Hide mid-drag (combat auto-hide): the saved
+    -- anchor stands (deferred detach); clear the drag
+    -- flag and re-seat so reshow lands on the seat,
+    -- not the absolute mid-drag point (panel audit).
+    if win and win.dragging then
+      win.dragging = false
+      frame:StopMovingOrSizing()
+      PositionWindows()
+    end
+    if sizing then
+      sizing = false
+      grip:SetScript("OnUpdate", nil)
+      PositionWindows()
+    end
   end)
   win.grip = grip
 
@@ -2062,17 +2241,11 @@ BuildWindow = function(index)
   lockTex:SetTexCoord(0.0546875, 0.9453125,
     0.0703125, 0.9453125)
   lockIcon:EnableMouse(true)
-  lockIcon:SetScript("OnEnter", function(self)
-    if GameTooltip then
-      GameTooltip:SetOwner(self, "ANCHOR_TOP")
-      GameTooltip:SetText(
+  D.HoverTooltip(lockIcon, "ANCHOR_TOP",
+    function(tooltip)
+      tooltip:SetText(
         "Windows locked -- unlock in the Menu")
-      GameTooltip:Show()
-    end
-  end)
-  lockIcon:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
-  end)
+    end)
   lockIcon:Hide()
   win.lockIcon = lockIcon
 
@@ -2129,15 +2302,28 @@ BuildWindow = function(index)
   return win
 end
 
+-- Retry-safe (gone-after-reload): windows[1] standing
+-- used to mean "initialized", so a build error partway
+-- left the rest unbuilt and the event frame uncreated
+-- forever. The flag lands only at the end; a retry
+-- builds just the missing windows and wires events
+-- once. Visibility applies BEFORE positioning: frames
+-- build shown, so the chain clamp counted auto-hidden
+-- (Hide When Solo / Out of Combat) windows in its
+-- bbox and could shift/detach the visible chain --
+-- the Show All visibility-before-clamp lesson, at init.
+local meterInitialized, meterEv = false, nil
 function D.InitMeter()
-  if windows[1] then return end
+  if meterInitialized then return end
   for i = 1, #D.DB().windows do
-    windows[i] = BuildWindow(i)
+    if not windows[i] then windows[i] = BuildWindow(i) end
   end
+  D.ApplyWindowVisibility()
   PositionWindows() -- saved points / snap anchor, as left
   D.ApplyWindowVisibility()
-
+  if meterEv then meterInitialized = true return end
   local ev = CreateFrame("Frame")
+  meterEv = ev
   local function reg(event) pcall(ev.RegisterEvent, ev, event) end
   reg("DAMAGE_METER_CURRENT_SESSION_UPDATED")
   reg("DAMAGE_METER_COMBAT_SESSION_UPDATED")
@@ -2160,12 +2346,23 @@ function D.InitMeter()
   reg("LOOT_ROLLS_COMPLETE")
   reg("LOOT_HISTORY_ENCOUNTER_ADDED")
   reg("CHAT_MSG_LOOT")
+  -- Placement final word + display change re-clamp
+  -- (placement sweep 2026-12-30).
+  reg("PLAYER_LOGOUT")
+  reg("DISPLAY_SIZE_CHANGED")
+  reg("UI_SCALE_CHANGED")
   -- Seed historical Deaths recaps before any feign mark
   -- can exist: already-counted entries stay counted.
   pcall(ScanDeaths)
   BaselineLootLog() -- session log starts empty at login
   ev:SetScript("OnEvent", function(_, event, unit, _, spellID)
     dirty = true
+    if event == "PLAYER_LOGOUT" then
+      MaterializePoints()
+    elseif event == "DISPLAY_SIZE_CHANGED"
+        or event == "UI_SCALE_CHANGED" then
+      PositionWindows()
+    end
     if event == "PLAYER_REGEN_ENABLED"
       or event == "PLAYER_REGEN_DISABLED"
       or event == "GROUP_ROSTER_UPDATE" then
@@ -2215,4 +2412,5 @@ function D.InitMeter()
     end
   end)
   dirty = true
+  meterInitialized = true
 end

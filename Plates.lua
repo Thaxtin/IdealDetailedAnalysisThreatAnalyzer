@@ -461,7 +461,9 @@ local function RefreshAll()
   warnPrevLevel = level
 end
 
+local platesInitialized = false
 function D.InitPlates()
+  if platesInitialized then return end
   local ev = CreateFrame("Frame")
   local function reg(event) pcall(ev.RegisterEvent, ev, event) end
   reg("NAME_PLATE_UNIT_ADDED")
@@ -504,4 +506,5 @@ function D.InitPlates()
       if not ok then lastError = tostring(err) end
     end)
   end
+  platesInitialized = true
 end

@@ -1,5 +1,5 @@
 -- Ideal Detailed Analysis & Threat Analyzer (IDATA)
--- Build 1.0.5.
+-- Build 1.0.6-T.
 -- Three legs: meter windows, plate label, warning icon. No libraries.
 
 local D = IDATA
@@ -11,6 +11,101 @@ local CanAccess = canaccessvalue or function() return true end
 D.IsSecret = IsSecret
 function D.Readable(v)
   return v ~= nil and not IsSecret(v) and CanAccess(v)
+end
+
+-- Stay-hover tooltips (Thaxtin, 2026-12-30): a tooltip
+-- stays up for as long as the mouse hovers its surface
+-- -- no timeout, no fade -- and leaves with the mouse.
+-- One shared wiring for every GameTooltip surface (bar,
+-- minimap, meter header/reset/grip/lock): OnEnter builds
+-- and shows, OnLeave hides, and a throttled watcher
+-- re-asserts the tooltip while the hover lasts, so a
+-- host/client fade or a stray hide cannot time it out
+-- under a stationary cursor. The watcher never steals
+-- GameTooltip from another owner, never resurrects it
+-- after a right-click menu suppressed it
+-- (D.HideHoverTooltips sets the flag; next OnEnter
+-- clears it), and treats a readable mouse-off as the
+-- leave OnLeave missed when a frame moved away.
+-- Copied: OnEnter/OnLeave GameTooltip shape from IMOB
+-- Bar.lua:1463 / IDLE bar OnEnter (peer family shape);
+-- keep-alive watcher is new, peer-checked IMOB/IDLE/
+-- ITIME (none re-asserts; plain shape times out live).
+-- ClearLines first per SOP 29 (ITIME Surfaces shape).
+function D.HoverTooltip(frame, anchor, build)
+  local hovered, acc = false, 0
+  local watcher = CreateFrame("Frame")
+  watcher:Hide()
+  local function owner()
+    if not GameTooltip or not GameTooltip.GetOwner then
+      return nil
+    end
+    local ok, o = pcall(GameTooltip.GetOwner, GameTooltip)
+    return ok and o or nil
+  end
+  local function show()
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(frame, anchor)
+    -- ClearLines first on every build (SOP 29; peer
+    -- ITIME Surfaces.lua HoverTooltip show, IMOB copy).
+    if type(GameTooltip.ClearLines) == "function" then
+      GameTooltip:ClearLines()
+    end
+    build(GameTooltip)
+    if GameTooltip.SetAlpha then
+      GameTooltip:SetAlpha(1)
+    end
+    GameTooltip:Show()
+  end
+  local function leave()
+    hovered = false
+    watcher:Hide()
+    if GameTooltip and owner() == frame then
+      GameTooltip:Hide()
+    end
+  end
+  watcher:SetScript("OnUpdate", function(_, elapsed)
+    if not hovered then watcher:Hide() return end
+    acc = acc + (elapsed or 0)
+    if acc < 0.2 then return end
+    acc = 0
+    if D._tooltipSuppressed then return end
+    if frame.IsMouseOver then
+      local ok, over = pcall(frame.IsMouseOver, frame)
+      if ok and D.Readable(over) and over == false then
+        leave()
+        return
+      end
+    end
+    local o = owner()
+    if o == frame then
+      local shown = GameTooltip.IsShown
+        and GameTooltip:IsShown()
+      local alpha = GameTooltip.GetAlpha
+        and GameTooltip:GetAlpha() or 1
+      if not shown or (type(alpha) == "number"
+          and alpha < 0.99) then
+        if GameTooltip.SetAlpha then
+          GameTooltip:SetAlpha(1)
+        end
+        GameTooltip:Show()
+      end
+    elseif o == nil then
+      show()
+    end
+  end)
+  frame:SetScript("OnEnter", function()
+    hovered = true
+    acc = 0
+    watcher:Show()
+    -- Tooltip hides under an open menu (SOP 29): do
+    -- not clear suppression or resurrect on re-enter
+    -- until watcher closes menu; then watcher shows it.
+    if D._menuOpen then return end
+    D._tooltipSuppressed = false
+    show()
+  end)
+  frame:SetScript("OnLeave", leave)
 end
 
 -- SavedVariables: meter windows, one to thirteen
@@ -28,7 +123,9 @@ for _, key in ipairs({
   "plateHolder", "platePct", "warningSounds",
   "warningSoundsGroupedOnly",
   "warningSoundYellow", "warningSoundRed",
-  "warningSoundDelay",
+  "warningSoundDelay", "showBar", "barScale", "barSnap",
+  "barLocked",
+  "barShowIcon", "barShowLabel", "barShowColored",
 }) do
   DEFAULTS[key] = freshDefaults[key]
 end
@@ -78,6 +175,9 @@ function D.DB()
   D.NormalizeAppearance(db)
   D.NormalizeWarningSounds(db)
   D.NormalizeMenuSections(db)
+  D.NormalizeBarState(db)
+  D.NormalizePanelPoint(db)
+  D.NormalizeMinimapAngle(db)
   if not D.ValidRoleOverride(db.roleOverride) then
     db.roleOverride = "auto"
   end
@@ -87,9 +187,25 @@ end
 
 -- Chat output (SOP section 18): nothing automatic.
 -- Slash replies and factory RESET confirmation print
--- to the default chat frame.
+-- to the frame named "Test" in test builds when it
+-- exists (Rule 18), else the default chat frame.
+-- Copied: IsTestBuild + gold T line from
+-- IdealReminderSystem/Core.lua:243/3847 (SOP 27).
+local function PrintFrame()
+  if D.IsTestBuild and D.IsTestBuild()
+    and GetChatWindowInfo then
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+      local name = GetChatWindowInfo(i)
+      if name == "Test" then
+        local f = _G["ChatFrame" .. i]
+        if f and f.AddMessage then return f end
+      end
+    end
+  end
+  return DEFAULT_CHAT_FRAME
+end
 function D.Print(msg)
-  local f = DEFAULT_CHAT_FRAME
+  local f = PrintFrame()
   if f and f.AddMessage then
     f:AddMessage("|cff00ccffIDATA|r " .. tostring(msg))
   end
@@ -201,6 +317,48 @@ function D.SetRoleOverride(role)
   if not D.ValidRoleOverride(role) then return end
   D.DB().roleOverride = role
   if D.RefreshPlates then D.RefreshPlates() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+  if D.RefreshBar then D.RefreshBar() end
+end
+-- Show bar / Snap to other Ideal bars ticks (1.0.6,
+-- SOP section 28): one write path for panel, minimap/Titan/bar menus and
+-- /idata bar, so every surface mirrors.
+-- Copied: FlipBarShow one-write shape from IDLE
+-- IdealDungeonLevelExplorer.lua FlipBarShow; shared-
+-- setter shape from D.SetIncludePets above.
+function D.SetShowBar(on)
+  D.DB().showBar = on and true or false
+  if D.ApplyBarVisibility then D.ApplyBarVisibility() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+function D.FlipBarShow()
+  D.SetShowBar(D.DB().showBar == false)
+end
+-- Display-block ticks (SOP 28): one write path for
+-- Settings and minimap/bar menus; Titan's own block
+-- drives Titan. RefreshPanel so a menu flip shows on
+-- the open panel at once (SOP section 17 live redraw).
+function D.SetBarDisplay(key, on)
+  if key ~= "barShowIcon" and key ~= "barShowLabel"
+    and key ~= "barShowColored" then return end
+  D.DB()[key] = on and true or false
+  if D.RefreshBar then D.RefreshBar() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+function D.SetBarSnap(on)
+  D.DB().barSnap = on and true or false
+  if D.ApplyBarSnap then D.ApplyBarSnap() end
+  if D.RefreshPanel then D.RefreshPanel() end
+  if D.RefreshBroker then D.RefreshBroker() end
+end
+-- Lock bar tick (SOP section 28 Option B): one write
+-- path for Settings and every right-click menu.
+-- Copied: shared-setter shape from D.SetBarSnap above.
+function D.SetBarLocked(on)
+  D.DB().barLocked = on and true or false
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
 end
@@ -318,6 +476,12 @@ function D.FactoryReset()
     D.ApplyMinimapVisibility()
   end
   if D.RefreshPlates then D.RefreshPlates() end
+  if D.ResetBarAfterFactoryReset then
+    D.ResetBarAfterFactoryReset()
+  end
+  if D.ResetPanelSeatAfterFactoryReset then
+    D.ResetPanelSeatAfterFactoryReset()
+  end
   if D.RefreshPanel then D.RefreshPanel() end
   if D.RefreshBroker then D.RefreshBroker() end
   D.Print("factory RESET complete: fresh-install "
@@ -352,6 +516,31 @@ SafeRegister("PLAYER_LOGIN")
 SafeRegister("PLAYER_ENTERING_WORLD")
 SafeRegister("GROUP_ROSTER_UPDATE")
 local wasInInstance = nil
+-- Init leg isolation (gone-after-reload, Thaxtin
+-- 2026-12-30): the five legs ran bare in sequence, so
+-- one leg erroring at PLAYER_LOGIN (meter first) took
+-- every later surface with it -- windows, minimap,
+-- Titan and bar all gone after a reload, panel only
+-- reachable by slash. Each leg now runs pcall-isolated
+-- and a failed leg retries once on entering world;
+-- every Init is idempotent/retry-safe, so the retry
+-- completes the missing leg instead of duplicating.
+-- Copied: pcall-isolated registration shape from own
+-- Logic.RegisterBrokerFeed; Safe wrapper shape from
+-- ITIME Store.lua Safe.
+local initFailed = false
+local function SafeInit(fn)
+  if not fn then return end
+  local ok = pcall(fn)
+  if not ok then initFailed = true end
+end
+local function InitLegs()
+  SafeInit(D.InitMeter)
+  SafeInit(D.InitPlates)
+  SafeInit(D.InitMinimap)
+  SafeInit(D.InitBroker)
+  SafeInit(D.InitBar)
+end
 ev:SetScript("OnEvent", function(_, event, isInitial, isReload)
   if event == "PLAYER_ENTERING_WORLD" then
     -- Auto-reset (0.4.11): once per observed entry into an
@@ -371,14 +560,22 @@ ev:SetScript("OnEvent", function(_, event, isInitial, isReload)
     if doReset and D.ResetMeterData then
       D.ResetMeterData()
     end
+    if initFailed then
+      initFailed = false
+      InitLegs()
+    end
   elseif event == "GROUP_ROSTER_UPDATE" then
     roster, tankTokens = nil, nil
   elseif event == "PLAYER_LOGIN" then
     D.DB()
-    if D.InitMeter then D.InitMeter() end
-    if D.InitPlates then D.InitPlates() end
-    if D.InitMinimap then D.InitMinimap() end
-    if D.InitBroker then D.InitBroker() end
+    InitLegs()
+    -- SOP section 27: one gold line, test builds only.
+    if D.IsTestBuild and D.IsTestBuild()
+      and DEFAULT_CHAT_FRAME then
+      DEFAULT_CHAT_FRAME:AddMessage(
+        "|cffffd200TEST BUILD RUNNING: IDATA "
+        .. D.VERSION .. "|r")
+    end
   end
 end)
 
@@ -398,6 +595,10 @@ SlashCmdList.IDATA = function(msg)
     D.Print(D.RoleDebugLine())
   elseif msg == "platedebug" then
     D.Print(D.PlateDebugLine and D.PlateDebugLine() or "platedebug unavailable")
+  elseif msg == "bar" then
+    D.FlipBarShow()
+    D.Print("bar: "
+      .. (D.DB().showBar ~= false and "on" or "off"))
   elseif msg == "pets" then
     D.SetIncludePets(not D.DB().includePets)
     D.Print("include pets: "
@@ -407,8 +608,9 @@ SlashCmdList.IDATA = function(msg)
     D.Print("windows locked: "
       .. (D.DB().locked and "on" or "off"))
   elseif msg == "help" then
-    D.Print("/idata panel, /idata meter, /idata pets, "
-      .. "/idata lock, /idata role auto|tank|healer|dps")
+    D.Print("/idata panel, /idata meter, /idata bar, "
+      .. "/idata pets, /idata lock, "
+      .. "/idata role auto|tank|healer|dps")
   else
     if D.TogglePanel then D.TogglePanel() end
   end
